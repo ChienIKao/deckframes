@@ -52,6 +52,7 @@ logo_right: assets/school.png
 outline: true                # outline slide
 outline_title: 大綱
 outline_en: OUTLINE
+outline_notes: "…"           # speaker notes for the outline slide (one line)
 recap: false                 # replay the chapter divider before each section, current one highlighted
 title_format: "{sub} – {title}"
 closing: Q&A                 # closing slide text; false = none
