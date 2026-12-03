@@ -433,6 +433,17 @@ def test_cover_and_divider_notes():
     assert noted.cover.notes == ["opening"] and noted.sections[0].notes == ["transition"]
 
 
+def test_outline_notes(tmp_path):
+    from pptx import Presentation
+    src = tmp_path / "deck.md"
+    src.write_text('---\noutline: true\noutline_notes: "Two parts today."\n---\n\n'
+                   "# Deck\n\n## One\n\n### S\n\n- a\n\n## Two\n\n### T\n\n- b\n", encoding="utf-8")
+    out = tmp_path / "deck.pptx"
+    main(["build", str(src), "-o", str(out)])
+    notes = [s.notes_slide.notes_text_frame.text if s.has_notes_slide else "" for s in Presentation(str(out)).slides]
+    assert notes[1] == "Two parts today."
+
+
 def test_stack_with_descriptions_fits_a_narrow_column(tmp_path):
     from pptx import Presentation
 

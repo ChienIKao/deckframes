@@ -412,6 +412,8 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
         self._marks = []
         self.paint_ground(s, ground, role)
         self.counter += 1
+        if not notes and role == "outline" and self.meta.get("outline_notes"):
+            notes = [str(self.meta["outline_notes"]).strip()]
         if notes:
             s.notes_slide.notes_text_frame.text = "\n\n".join(notes)
         return s
