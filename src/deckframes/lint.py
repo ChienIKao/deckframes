@@ -121,7 +121,7 @@ def hedges(doc: Doc) -> list[str]:
 def subtitles(doc: Doc, source: str | None) -> list[str]:
     """Slide and cover subtitles that are not in the user's script. Chapter subtitles (English names)
     are exempt; without a source script nothing is checked."""
-    if source is None:
+    if source is None or str(doc.meta.get("subtitles", "")).lower() == "allow":
         return []
     flat = re.sub(r"\s+", "", source)
     found = [("cover", doc.cover.subtitle or str(doc.meta.get("subtitle", "")))]

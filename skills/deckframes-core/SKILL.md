@@ -59,6 +59,7 @@ closing: Q&A                 # closing slide text; false = none
 closing_label: THANK YOU
 closing_image: assets/night.jpg # full-bleed cropped photo behind the closing title
 max_table_rows: 9            # longer tables split, header repeated
+subtitles: allow             # the user asked for subtitles that are not in source.md: no `subtitle:` warnings
 section_level: 2
 subsection_level: 3
 slide_level: 4
@@ -81,7 +82,8 @@ visual_bleed: 0.35          # inches the image may extend into the side margins
 | `![caption](assets/x.png)` on its own line | image with a thin outline + caption tag below (PNG, JPG or SVG — SVG stays vector); layout hints in the title: `![caption](x.png "left wide")` |
 | Markdown table | native table; ○ × ✓ and numbers auto-centred |
 | ```` ```lang ```` code fence | dark code card |
-| ```` ```cards ```` `steps` `timeline` `flow` `stats` `compare` `chart` `diagram` `lanes` `mapping` `stack` `matrix` `pyramid` `funnel` `cycle` `progress` `gantt` `annotate` | infographics → `deckframes-infographics` (vary them across the deck) |
+| ```` ```cards ```` `steps` `timeline` `flow` `stats` `compare` `chart` `diagram` `lanes` `flowmap` `mapping` `stack` `matrix` `pyramid` `funnel` `cycle` `progress` `gantt` `annotate` | infographics → `deckframes-infographics` (vary them across the deck) |
+| `Map: Node` | small copy of the current ```` ```flowmap ```` stage in the top-right corner, with that node filled |
 | `<!-- text -->` | speaker notes (multi-line OK); also on the cover and chapter dividers |
 
 ## No emoji — use icons

@@ -248,3 +248,28 @@ Keep a small working example ready for each review.
 - Design partners | img: assets/brand-a.svg, assets/brand-a.svg
 - Pilot partner | img: assets/brand-a.svg
 ```
+
+#### Pipeline overview
+
+```flowmap
+panel: Stage 1 Training | tag: Offline | row: 1
+- Raw data | hourly counts | db
+- Features | 12 candidates
+- Model | per cell | db
+panel: Stage 2 Answering | tag: Online | row: 2 | tone: 2
+- Question | from the user
+- Predict | each hour
+- Report | map and numbers
+Raw data -> Features
+Features -> Model
+Question -> Predict
+Predict -> Report
+Model ~> Predict
+```
+
+#### Training – features
+
+Map: Features
+
+- The locator shows which step this slide explains
+- Later steps stay grey

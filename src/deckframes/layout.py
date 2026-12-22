@@ -121,6 +121,12 @@ def degrade(blocks):
                           it["attrs"].get("note", "")] for it in d["items"]]
                 out.append(Block("table", {"rows": rows, "aligns": []}))
                 continue
+            if d["type"] == "flowmap":
+                rows = [["Stage", "Step", "Note"]]
+                rows += [[p["title"] + (f" ({p['tag']})" if p["tag"] else ""), n["title"], n["desc"]]
+                         for p in d["panels"] for n in p["nodes"]]
+                out.append(Block("table", {"rows": rows, "aligns": []}))
+                continue
             items = []
             for it in d["items"]:
                 t = f"**{it['title']}**" + (f"：{it['desc']}" if it["desc"] else "")
