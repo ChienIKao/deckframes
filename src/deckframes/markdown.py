@@ -341,6 +341,7 @@ def parse_markdown(text: str) -> Doc:
     cur_section: Section | None = None
     cur_sub: Subsection | None = None
     title_seen = bool(meta.get("title"))
+    has_flowmap = re.search(r"^\s*(```+|~~~+)\s*flowmap\b", body, re.M) is not None
 
     para: list[str] = []
     bullets: list | None = None
@@ -429,7 +430,7 @@ def parse_markdown(text: str) -> Doc:
             i += 1
             continue
 
-        mm = MAP.match(stripped)
+        mm = MAP.match(stripped) if has_flowmap else None
         if mm and cur is not doc.cover:
             flush()
             cur.locate = [n.strip() for n in re.split(r"[,，、]", mm.group(1)) if n.strip()]

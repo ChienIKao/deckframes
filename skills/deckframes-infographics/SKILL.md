@@ -230,6 +230,7 @@ Map: Features
 - `Map: Node` (several nodes of one stage: `Map: A, B`) fills the current node, keeps the steps before it
   in ink and greys out the rest. `Map: Stage title` shows the whole stage, for results or a recap.
 - One flowmap per deck; node names are unique. Reuse the same `Map:` lines in the results chapter.
+- The template engine shows the stages as a table and leaves the locator out.
 - Title each step slide `Stage – step`. A long title shrinks to make room for the locator.
 
 ### lanes

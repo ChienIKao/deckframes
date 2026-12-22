@@ -4,7 +4,8 @@ from pptx import Presentation
 
 from deckframes.check import check
 from deckframes.cli import main
-from deckframes.markdown import parse_component, parse_markdown
+from deckframes.layout import degrade
+from deckframes.markdown import Block, parse_component, parse_markdown
 
 HEAD = "---\ntheme: academic\noutline: false\nclosing: false\n---\n\n# T\n\n## 章 | Ch\n\n### 節\n\n"
 CHART = """#### Overview
@@ -100,7 +101,21 @@ def test_bad_chart_lines_are_rejected(body):
 
 
 def test_map_line_is_not_slide_text():
-    doc = parse_markdown(HEAD + "#### X\n\nMap: A、B\n\n- a\n")
-    slide = doc.sections[0].subsections[0].slides[0]
-    assert slide.locate == ["A", "B"]
+    doc = parse_markdown(HEAD + CHART + "#### X\n\nMap: Data、Clean\n\n- a\n")
+    slide = doc.sections[0].subsections[0].slides[1]
+    assert slide.locate == ["Data", "Clean"]
     assert [b.kind for b in slide.blocks] == ["bullets"]
+
+
+def test_map_paragraph_without_a_flowmap_stays_text(tmp_path):
+    doc = parse_markdown(HEAD + "#### X\n\nMap: Taipei\n")
+    slide = doc.sections[0].subsections[0].slides[0]
+    assert slide.locate == []
+    assert [(b.kind, b.data) for b in slide.blocks] == [("para", "Map: Taipei")]
+
+
+def test_template_engine_keeps_the_stages_as_a_table():
+    chart = parse_component("flowmap", "", "panel: P | tag: Offline\n- A | first\n- B\nA -> B")
+    (table,) = degrade([Block("component", chart)])
+    assert table.kind == "table"
+    assert table.data["rows"] == [["Stage", "Step", "Note"], ["P (Offline)", "A", "first"], ["P (Offline)", "B", ""]]
