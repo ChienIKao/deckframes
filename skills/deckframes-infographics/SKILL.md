@@ -2,7 +2,7 @@
 name: deckframes-infographics
 description: >
   Decide which deckframes infographic block fits each slide's content (cards, steps, timeline, flow,
-  stats, compare, chart, diagram, lanes, mapping, stack, matrix, pyramid, funnel, cycle, progress, gantt, annotate,
+  stats, compare, chart, diagram, lanes, flowmap, mapping, stack, matrix, pyramid, funnel, cycle, progress, gantt, annotate,
   tables, callouts, statement slides) and write its syntax. Use while shaping deck.md so slides show
   one visual idea instead of walls of bullets, and so the deck does not repeat one pattern.
 ---
@@ -41,6 +41,7 @@ a visual.
 | Overview first, then each item in turn | add `build=focus` (` ```mapping build=focus `) |
 | Coming back to one item later in the deck | the same block again with `focus=2` |
 | Related work or baseline comparison by year and model family | ```` ```lanes 2017-2026 ```` |
+| A method with several stages (offline / online), then one slide per step | ```` ```flowmap ```` once, then `Map: Node` on every step slide |
 | Problems ↔ the fix for each | ```` ```mapping ```` (`Problem -> Solution`) |
 | Model layers, tech stack, pipeline stages top → bottom | ```` ```stack ```` |
 | 2 × 2 positioning (effort × impact, cost × quality) | ```` ```matrix x=… y=… ```` |
@@ -115,6 +116,7 @@ SVG path. Pick icons that carry meaning (clock = waiting time, database = data) 
 | `chart` | — | — | body is a Markdown table: first column = categories, other columns = series | type, then title |
 | `diagram` | `A -> B` edge, or a node | node caption (node lines only) | free lines `group Label: a, b` | `focus=A,B`, `dir=tb` |
 | `lanes` | year (`2021`) | item name | `lane: …`, `note: …` | year range `2017-2026`, `ticks=…`, `focus=…` |
+| `flowmap` | node | small caption | `at: col,row`, `db` (cylinder); `panel:` lines open a stage; `A -> B` / `A ~> B` edges | — |
 | `mapping` | `Problem -> Solution` | — | `icon:` (disc on the arrow, themes with `legend`) | `neutral` (palette colours instead of red/green), `left=問題 right=解法` (legend labels) |
 | `stack` / `pyramid` / `funnel` | level name | description | — | — |
 | `matrix` | quadrant title (TL, TR, BL, BR) | description | — | `x=label y=label` |
@@ -189,6 +191,46 @@ group Denoiser: Encoder, Cross-attention, Decoder
 Nodes are laid out left → right by dependency (`dir=tb` for top → bottom). `focus=` highlights
 nodes and dims the rest (names, or 1-based positions in order of appearance); groups draw a dashed
 frame with a label. With `build`, nodes appear in the order they are first mentioned.
+
+### flowmap and `Map:`
+
+One staged chart for the whole method, then a small copy of the current stage in the top-right corner
+of every slide that explains a step, so the audience always knows which part is being discussed.
+
+~~~markdown
+```flowmap
+panel: Stage 1 Training | tag: Offline | row: 1
+- Raw data | hourly counts | db
+- Features | 12 candidates
+- Model | per cell | db
+panel: Stage 2 Answering | tag: Online | row: 2 | tone: 2
+- Question | from the user
+- Predict | each hour
+- Report | map and numbers
+Raw data -> Features
+Features -> Model
+Question -> Predict
+Predict -> Report
+Model ~> Predict
+```
+
+#### Training – features | 12 candidates per cell
+
+Map: Features
+
+- …
+~~~
+
+- `panel: title | tag: Offline | row: 1 | tone: 1` opens a stage. Panels with the same `row` sit side by
+  side; rows stack top → bottom. `tone` is the palette colour. Nodes run left → right.
+- `- node | caption | at: col,row | db`: `at` defaults to the next column on row 1; fractions work
+  (`at: 3,1.5` centres a node between two rows). `db` draws a cylinder for data and saved models.
+- `A -> B` is a solid arrow, `A ~> B` a dashed one (an offline product used online). Put rows that feed
+  others on top: cross-row edges leave at the bottom and enter at the top.
+- `Map: Node` (several nodes of one stage: `Map: A, B`) fills the current node, keeps the steps before it
+  in ink and greys out the rest. `Map: Stage title` shows the whole stage, for results or a recap.
+- One flowmap per deck; node names are unique. Reuse the same `Map:` lines in the results chapter.
+- Title each step slide `Stage – step`. A long title shrinks to make room for the locator.
 
 ### lanes
 

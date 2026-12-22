@@ -20,6 +20,7 @@ class Container:
     subtitle: str = ""
     blocks: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    locate: list = field(default_factory=list)        # `Map:` line — nodes of the deck's flowmap
 
 
 @dataclass
@@ -61,7 +62,9 @@ TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 ALERT = re.compile(r"^\[!(\w+)\]\s*(.*)$")
 SOURCE = re.compile(r"^(資料來源|来源|來源|參考資料|Sources?|Ref(?:erences?)?)\s*[:：]", re.I)
 COMPONENT_TYPES = {"cards", "steps", "timeline", "flow", "stats", "compare", "chart", "diagram", "lanes",
-                   "mapping", "stack", "matrix", "pyramid", "funnel", "cycle", "progress", "gantt", "annotate"}
+                   "mapping", "stack", "matrix", "pyramid", "funnel", "cycle", "progress", "gantt", "annotate",
+                   "flowmap"}
+MAP = re.compile(r"^Map\s*[:：]\s*(.+)$")
 ATTR = re.compile(r"^(tag|img|icon|color|lane|note|tone|window|at|area)\s*[:：]\s*(.+)$", re.I)
 STEP = re.compile(r"^\+{3,}\s*(.*)$")
 BUILD_ARG = re.compile(r"(?:^|\s)build(?:=(\w+))?(?=\s|$)")
@@ -169,7 +172,43 @@ def parse_step(args: str) -> dict:
             "notes": []}
 
 
+def parse_flowmap(body: str) -> dict:
+    """`panel: title | tag: x | row: 1 | tone: 1` lines, their `- node | caption | at: col,row | db` items, then
+    `A -> B` (solid) and `A ~> B` (dashed) edges."""
+    panels, edges = [], []
+    for line in filter(None, (ln.strip() for ln in body.split("\n"))):
+        parts = [p.strip() for p in line.split(" | ")]
+        attrs = dict(re.split(r"\s*[:：]\s*", p, maxsplit=1) for p in parts[1:] if re.match(r"(tag|row|tone|at)\s*[:：]", p))
+        if re.match(r"panel\s*[:：]", line):
+            panels.append({"title": re.split(r"[:：]", parts[0], maxsplit=1)[1].strip(), "tag": attrs.get("tag", ""),
+                           "row": int(attrs.get("row", 1)), "tone": int(attrs.get("tone", 1)) - 1, "nodes": []})
+        elif line.startswith("- "):
+            if not panels:
+                raise ValueError("flowmap: a `panel:` line must come before the first node")
+            free = [p for p in parts[1:] if p != "db" and not re.match(r"(at)\s*[:：]", p)]
+            at = [float(v) for v in attrs.get("at", str(len(panels[-1]["nodes"]) + 1)).split(",")]
+            panels[-1]["nodes"].append({"title": parts[0][2:].strip(), "desc": free[0] if free else "",
+                                        "at": (at[0], at[1] if len(at) > 1 else 1.0),
+                                        "shape": "db" if "db" in parts[1:] else "box"})
+        else:
+            m = re.match(r"(.+?)\s*(->|~>)\s*(.+)$", line)
+            if not m:
+                raise ValueError(f"flowmap: cannot read line {line!r}")
+            edges.append({"from": m[1], "to": m[3], "dashed": m[2] == "~>"})
+    names = [n["title"] for p in panels for n in p["nodes"]]
+    for name in {n for n in names if names.count(n) > 1}:
+        raise ValueError(f"flowmap: node {name!r} is defined twice")
+    for e in edges:
+        for name in (e["from"], e["to"]):
+            if name not in names:
+                raise ValueError(f"flowmap: edge names an unknown node {name!r}")
+    return {"type": "flowmap", "args": [], "info": "", "items": [], "lines": [], "rows": [], "build": None,
+            "focus": None, "panels": panels, "edges": edges}
+
+
 def parse_component(kind: str, info: str, body: str):
+    if kind == "flowmap":
+        return parse_flowmap(body)
     build = focus = None
     bm = BUILD_ARG.search(info)
     if bm:  # `build` / `build=dim` / `build=focus`: reveal the items one slide at a time
@@ -390,6 +429,13 @@ def parse_markdown(text: str) -> Doc:
             i += 1
             continue
 
+        mm = MAP.match(stripped)
+        if mm and cur is not doc.cover:
+            flush()
+            cur.locate = [n.strip() for n in re.split(r"[,，、]", mm.group(1)) if n.strip()]
+            i += 1
+            continue
+
         sm = STEP.match(stripped)
         if sm and cur is not doc.cover:
             flush()
@@ -401,7 +447,7 @@ def parse_markdown(text: str) -> Doc:
             flush()
             owner = cur_sub.slides if cur_sub else (cur_section.slides if cur_section else None)
             if owner is not None and (cur in owner or cur is cur_sub):
-                cur = Container(title=cur.title, subtitle=cur.subtitle)
+                cur = Container(title=cur.title, subtitle=cur.subtitle, locate=cur.locate)
                 owner.append(cur)
             i += 1
             continue

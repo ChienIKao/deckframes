@@ -27,6 +27,7 @@ from pptx.util import Emu, Pt
 from ..icons import IconError, add_svg_picture, parse_ref, recolor, svg_aspect
 from .chrome import ChromeMixin
 from .diagrams import DiagramMixin
+from .flowmap import MAP_H, TITLE_MIN, FlowmapMixin
 from .style import StyleMixin
 from .template import scale_to_widescreen
 from ..icons import resolve as resolve_icon
@@ -59,6 +60,7 @@ class Page:
     blocks: list = field(default_factory=list)
     notes: list = field(default_factory=list)
     recap: bool = False
+    locate: list = field(default_factory=list)  # `Map:` nodes shown in the corner locator
 
 
 @dataclass
@@ -140,7 +142,7 @@ def strip_style(shape):
 # --------------------------------------------------------------------------- engine
 
 
-class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
+class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
     def __init__(self, theme: dict, meta: dict, base_dir: Path):
         self.t, self.meta, self.base = theme, meta, base_dir
         c = theme["colors"]
@@ -490,20 +492,22 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
             chap = ci if sec.title else None
             for sl in sec.slides:
                 pages.append(Page("content", title=sl.title, subtitle=sl.subtitle, chapter=chap,
-                                  blocks=sl.blocks, notes=sl.notes))
+                                  blocks=sl.blocks, notes=sl.notes, locate=sl.locate))
             for si, sub in enumerate(sec.subsections):
                 if recap and si > 0 and chap is not None:
                     pages.append(Page("divider", chapter=chap, sub=si, recap=True))
                 if sub.blocks or not sub.slides:
                     pages.append(Page("content", title=sub.title, subtitle=sub.subtitle, chapter=chap, sub=si,
-                                      blocks=sub.blocks, notes=sub.notes))
+                                      blocks=sub.blocks, notes=sub.notes, locate=sub.locate))
                 for sl in sub.slides:
                     pages.append(Page("content", title=sl.title, subtitle=sl.subtitle, chapter=chap, sub=si,
-                                      blocks=sl.blocks, notes=sl.notes))
+                                      blocks=sl.blocks, notes=sl.notes, locate=sl.locate))
         closing = meta.get("closing", "Q&A")
         if closing:
             pages.append(Page("closing", title=str(closing) if closing is not True else "Q&A"))
 
+        self.flowmap = next((b.data for pg in pages for b in pg.blocks
+                             if b.kind == "component" and b.data["type"] == "flowmap"), None)
         for pg in pages:
             if pg.kind == "content" and self.stepped(pg):
                 self.render_stepped(pg)
@@ -754,7 +758,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
         pages = self.fit_text(pg, text, first_vis, callouts, sources)
         for v in rest_vis:
             pages.append(Page("content", title=pg.title, subtitle=pg.subtitle, chapter=pg.chapter, sub=pg.sub,
-                              blocks=[v]))
+                              blocks=[v], locate=pg.locate))
         suffix = self.meta.get("continued_suffix", "（續）")
         for p in pages[1:]:
             if not p.title.endswith(suffix):
@@ -763,7 +767,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
 
     def fit_text(self, pg, text, vis, callouts, sources):
         base = Page("content", title=pg.title, subtitle=pg.subtitle, chapter=pg.chapter, sub=pg.sub,
-                    notes=pg.notes)
+                    notes=pg.notes, locate=pg.locate)
         units = [u for b in text for u, _ in text_units(b)]
         floor = self.sizes["split_below"]
         paras = self.text_paras(text)
@@ -774,7 +778,8 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
             return [base]
         mid = len(units) // 2
         a = self.fit_text(pg, merge_bullets(units[:mid]), vis, callouts, sources)
-        b_pg = Page("content", title=pg.title, subtitle=pg.subtitle, chapter=pg.chapter, sub=pg.sub)
+        b_pg = Page("content", title=pg.title, subtitle=pg.subtitle, chapter=pg.chapter, sub=pg.sub,
+                    locate=pg.locate)
         b = self.fit_text(b_pg, merge_bullets(units[mid:]), [], [], [])
         return a + b
 
@@ -837,9 +842,15 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
         bottom = H - (0.75 if has_sources else 0.68)
         body_y = top + 1.05 + (0.4 if pg.subtitle else 0)
         gap = 0.45
+        title_w = w
+        if pg.locate:
+            title_w = w - self.map_width(pg.locate) - 0.3
+            body_y = top + MAP_H + 0.2
+        elif visuals and visuals[0].kind == "component" and visuals[0].data["type"] == "flowmap":
+            body_y, bottom = top + 0.75, H - 0.6  # the full chart takes the whole slide
         single = visuals[0] if len(visuals) == 1 and visuals[0].kind == "image" else None
         info = self.img_info(single.data) if single else None
-        out = {"mode": "", "title_w": w, "text": (x, body_y, w, bottom - body_y), "visual": None, "callouts": []}
+        out = {"mode": "", "title_w": title_w, "text": (x, body_y, w, bottom - body_y), "visual": None, "callouts": []}
 
         def stack_callouts(cx, cw, y_end):
             hs = [self.callout_height(c.data, cw) for c in callouts]
@@ -863,7 +874,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
             sc_w = min(w * (0.5 if a < 1.0 else 1.0) - 0.05, sc_h * a, w - 3.2 - gap - 0.05)
             showcase_area = fitted(sc_w, sc_h)
             plain_area = fitted(w - 0.05, cb - body_y - 0.05)
-            wants_showcase = (pg.subtitle or single.data.get("alt")) and "center" not in opts
+            wants_showcase = not pg.locate and (pg.subtitle or single.data.get("alt")) and "center" not in opts
             if wants_showcase and (a < 1.0 or showcase_area > plain_area * 1.1):
                 img_w = sc_w + 0.05
                 left = "left" in opts
@@ -946,12 +957,16 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin):
     def content_title(self, s, pg, lay):
         """Slide title (+ grey subtitle line); returns the shapes so an overlay can lift them above its veil."""
         top = self.content_top(pg)
-        out = [self.text(s, lay.get("title_x", PAD), top, lay["title_w"], 0.7, self.full_title(pg),
-                         self.sizes["title"], bold=True, color=self.title_ink, anchor=MSO_ANCHOR.MIDDLE,
-                         font="heading")]
+        title, size = self.full_title(pg), self.sizes["title"]
+        if pg.locate:
+            self.draw_map(s, pg.locate, top)
+            while size > TITLE_MIN and self.measure(title, size, "heading") > lay["title_w"]:
+                size -= 1
+        out = [self.text(s, lay.get("title_x", PAD), top, lay["title_w"], 0.7, title, size, bold=True,
+                         color=self.title_ink, anchor=MSO_ANCHOR.MIDDLE, font="heading")]
         if pg.subtitle and lay["mode"] != "showcase":
-            out.append(self.text(s, PAD, top + 0.7, W - 2 * PAD, 0.4, pg.subtitle, self.sizes["subtitle"], bold=True,
-                                 color=self.muted))
+            out.append(self.text(s, PAD, top + 0.7, lay["title_w"], 0.4, pg.subtitle, self.sizes["subtitle"],
+                                 bold=True, color=self.muted))
         return out
 
     # ------------------------------------------------------------------ build steps (`+++`)
