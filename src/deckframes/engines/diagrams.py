@@ -101,7 +101,9 @@ class DiagramMixin:
                     a, _ = it["at"]
                     cx = tx + (a + 0.5) * cw
                     dd = min(0.2, cw * 0.6)
-                    self.shape(s, MSO_SHAPE.DIAMOND, cx - dd / 2, ry + rh / 2 - dd / 2, dd, dd, fill=fill)
+                    faint = abs(self.luminance(fill) - self.luminance(self.ground)) < 0.25  # a pale diamond would vanish
+                    ink = self.accent_ink(self.card_accent) if faint else fill
+                    self.shape(s, MSO_SHAPE.DIAMOND, cx - dd / 2, ry + rh / 2 - dd / 2, dd, dd, fill=ink)
                     self.text(s, tx, ry, max(0.1, cx - tx - dd), rh, it["attrs"].get("note", ""), 10,
                               color=self.accent_ink(fill), align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE)
 
@@ -596,7 +598,7 @@ class DiagramMixin:
                               "space_after": 4}]
                     if it["desc"]:
                         lines.append({"text": it["desc"], "size": 14, "color": ink})
-                    lines += [{"text": "■ " + ch_, "size": 13, "color": ink} for ch_ in it["children"]]
+                    lines += [{"text": self.bullet + " " + ch_, "size": 13, "color": ink} for ch_ in it["children"]]
                     self.text(s, bx + 0.3, by + 0.25, cw - 0.6, ch - 0.5, lines, 20)
         self.arrow(s, x + 0.15, y + h - ax + 0.1, x + 0.15, y, color=self.title_ink, width=2)
         self.arrow(s, x + 0.15, y + h - 0.12, x + w, y + h - 0.12, color=self.title_ink, width=2)
@@ -652,7 +654,7 @@ class DiagramMixin:
                   color=ink, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
         if has_desc:
             lines = [{"text": it["desc"], "size": 14, "color": self.ink}] if it["desc"] else []
-            lines += [{"text": "■ " + c, "size": 12, "color": self.muted} for c in it["children"]]
+            lines += [{"text": self.bullet + " " + c, "size": 12, "color": self.muted} for c in it["children"]]
             self.text(s, x + pw + 0.4, ly, w - pw - 0.4, lh, lines, 14, anchor=MSO_ANCHOR.MIDDLE)
             self.line(s, x + (pw + big) / 2 + 0.05, ly + lh / 2, x + pw + 0.3, ly + lh / 2,
                       color=mix(self.muted, self.ground, 0.3), width=0.75)

@@ -42,7 +42,7 @@ theme: blockframe            # or template: <name|path>
 eyebrow: Thesis Defense      # pill above the cover title
 subtitle: English subtitle   # only if the user's script has one
 author: Presenter: Name
-authors: Ann Lee; Bo Chen     # cover author list (shown by covers that have an author block, e.g. academic)
+authors: Ann Lee; Bo Chen     # cover author list (shown by covers that have an author block, e.g. academic, lab)
 affiliations: Dept. of CS; Lab X
 date: 2026 / 07 / 08
 badge: 2026                  # text in the cover star burst (decorative themes)
@@ -53,6 +53,7 @@ outline: true                # outline slide
 outline_title: 大綱
 outline_en: OUTLINE
 outline_notes: "…"           # speaker notes for the outline slide (one line)
+dividers: true               # false = no chapter divider slides (short talks)
 recap: false                 # replay the chapter divider before each section, current one highlighted
 title_format: "{sub} – {title}"
 closing: Q&A                 # closing slide text; false = none

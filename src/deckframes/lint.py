@@ -135,7 +135,7 @@ def missing_notes(doc: Doc) -> list[str]:
     warnings = []
     if (doc.cover.title or doc.meta.get("title")) and not doc.cover.notes:
         warnings.append("notes: the cover has no speaker notes — add an opening line under `# Title`")
-    for sec in doc.sections:
+    for sec in doc.sections if doc.meta.get("dividers", True) else ():
         if sec.title and not sec.notes:
             warnings.append(f"notes: chapter divider \"{sec.title}\" has no speaker notes — "
                             "add a transition line under its `##` heading")

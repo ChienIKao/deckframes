@@ -12,11 +12,11 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..markdown import disp_width
-from .style import H, W, mix
+from .style import E, H, W, mix
 
 PAD = 0.55
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
-NAV_TOP = {"band": 1.3, "pills": 1.12, "underline": 1.08, "breadcrumb": 0.82, "none": 0.5}
+NAV_TOP = {"band": 1.3, "tabs": 1.26, "pills": 1.12, "underline": 1.08, "breadcrumb": 0.82, "none": 0.5}
 CALLOUT_ICONS = {"note": "circle-info", "tip": "lightbulb", "hint": "lightbulb", "important": "circle-exclamation",
                  "warning": "triangle-exclamation", "caution": "triangle-exclamation", "summary": "list-check",
                  "problem": "circle-xmark", "negative": "circle-xmark", "result": "circle-check",
@@ -355,7 +355,75 @@ class ChromeMixin:
         self.sub_list(s, pg, 7.7, 1.5, W - 7.7 - PAD, 4.6, acc)
         self.counter_pill(s)
 
+    def cover_photo(self, pg):
+        """Thesis defense: full-bleed `cover_image` under a pale veil, text in translucent boxes on the left."""
+        s = self.new_slide(notes=pg.notes, role="cover")
+        m = self.meta
+        if not (m.get("cover_image") and self.photo_ground(s, m["cover_image"])):
+            self.shape(s, MSO_SHAPE.RECTANGLE, 0, 0, W, H, fill=self.ch_color(0))
+
+        def box(text, width, most, least, lines, pad):
+            """(text, pt, width, height): the largest size at which the text takes at most `lines` lines."""
+            pt = next((z for z in range(most, least, -1)
+                       if self.measure(text, z, "heading") <= width * (lines - 0.1 * (lines > 1))), least)
+            need = self.measure(text, pt, "heading")
+            return text, pt, min(width, need) + 0.9, pad + math.ceil(need / width) * pt * 1.5 / 72
+
+        title = self.heading_text(pg.title)
+        one_line = self.measure(title, 28, "heading") <= 9.6
+        who = "　".join(str(m[k]).strip("; ").replace(";", "、")
+                       for k in ("affiliations", "authors", "author", "date") if m.get(k))
+        eyebrow = m.get("eyebrow")
+        rows = [box(eyebrow if isinstance(eyebrow, str) else "", 11.2, 16, 12, 1, 0.28),
+                box(title, 9.6, 34, 28 if one_line else 20, 1 if one_line else 2, 0.45),
+                box(pg.subtitle or "", 11.2, 16, 12, 1, 0.28), box(who, 11.2, 16, 12, 1, 0.28)]
+        rows = [r for r in rows if r[0]]
+        y = (H - sum(h for *_, h in rows) - 0.16 * (len(rows) - 1)) / 2
+        for text, pt, w, h in rows:
+            w = 10.5 if text == title else w
+            self.alpha(self.shape(s, MSO_SHAPE.RECTANGLE, 0.42, y, w, h, fill=self.white), 0.86)
+            self.text(s, 0.78, y, w - 0.5, h, text, pt, bold=True, color=self.title_ink, font="heading",
+                      anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.25 if text == title else None)
+            y += h + 0.16
+
     # ------------------------------------------------------------------ nav bars
+    def nav_tabs(self, s, ci, si):
+        """Lab-defense style: a pale band; the current chapter over a short bar, the current section in a soft pill."""
+        col = self.ch_color(ci)
+        ink, faint = mix(self.mark_ink, "000000", 0.25), mix(self.mark_ink, col, 0.72)
+        self.shape(s, MSO_SHAPE.RECTANGLE, 0, 0, W, 1.1, fill=col)
+        left, right = PAD, W - PAD
+        for key, x in (("logo_left", 0.18), ("logo_right", W - 1.3)):
+            if self.meta.get(key):
+                self.shape(s, MSO_SHAPE.OVAL, x, -0.06, 1.14, 1.14, fill=self.white)
+                self.picture(s, self.meta[key], x + 0.2, 0.14, 0.74, 0.74)
+                left, right = (1.55, right) if key == "logo_left" else (left, W - 1.5)
+        self.line(s, left, 0.58, right, 0.58, color=mix(ink, col, 0.82), width=0.75)
+        slot = min(1.95, (right - left) / len(self.chapters))
+        widest = max(self.measure(ch.title, 1, "heading") for ch in self.chapters)
+        size, bar = min(15, int((slot - 0.1) / widest)), min(0.72, slot * 0.7)
+        for k, ch in enumerate(self.chapters):
+            cx = left + slot * (k + 0.5)
+            self.text(s, cx - slot / 2, 0.13, slot, 0.36, ch.title, size, bold=True, color=ink if k == ci else faint,
+                      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="heading")
+            if k == ci:
+                self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, cx - bar / 2, 0.5, bar, 0.08, fill=self.pal(1))
+        subs = self.chapters[ci].subsections
+        size, room = 12, right - left
+        while size > 8 and sum(self.measure(x.title, size, "heading") + 0.4 for x in subs) > room:
+            size -= 1
+        widths = [self.measure(x.title, size, "heading") + 0.4 for x in subs]
+        widths = [w * min(1, room / sum(widths)) for w in widths]
+        x = max(left, min(left + slot * (ci + 0.5) - sum(widths) / 2, right - sum(widths)))
+        for k, (sub, w) in enumerate(zip(subs, widths)):
+            if k == si:
+                sp = self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, x + 0.02, 0.67, w - 0.04, 0.33, fill=self.pal(3))
+                sp.adjustments[0] = 0.2
+                self.soft_shadow(sp, blur=3, dist=2, angle=45, alpha=0.4)
+            self.text(s, x, 0.67, w, 0.33, sub.title, size, bold=True, color=ink if k == si else faint,
+                      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="heading")
+            x += w
+
     def nav_pills(self, s, ci, si):
         """Lab-meeting style: chapter pills, section pills on an accent rule."""
         left, right = PAD + 0.6, W - PAD - 0.6
@@ -490,12 +558,10 @@ class ChromeMixin:
         self.text(s, x + 0.95, y, w - 1.2, h, d["text"], size, bold=True, color=self.on(fill),
                   anchor=MSO_ANCHOR.MIDDLE)
 
-    # ------------------------------------------------------------------ closings
-    def closing_photo(self, pg):
-        s = self.new_slide(role="closing")
-        pic = self.picture(s, self.meta["closing_image"], 0, 0, W, H)
+    def photo_ground(self, s, path):
+        """A picture cropped to fill the whole slide."""
+        pic = self.picture(s, path, 0, 0, W, H)
         if pic:
-            from .style import E
             shape, (_, _, pw, ph) = pic
             ratio, target = pw / ph, W / H
             if ratio > target:
@@ -503,6 +569,12 @@ class ChromeMixin:
             else:
                 shape.crop_top = shape.crop_bottom = (1 - ratio / target) / 2
             shape.left, shape.top, shape.width, shape.height = E(0), E(0), E(W), E(H)
+        return pic
+
+    # ------------------------------------------------------------------ closings
+    def closing_photo(self, pg):
+        s = self.new_slide(role="closing")
+        self.photo_ground(s, self.meta["closing_image"])
         overlay = self.shape(s, MSO_SHAPE.RECTANGLE, 0, 0, W, H, fill=self.dark_ink)
         self.alpha(overlay, 0.55)
         label = self.meta.get("closing_label", "THANK YOU")

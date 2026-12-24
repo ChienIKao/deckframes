@@ -165,15 +165,17 @@ def plan(doc: Doc, cfg: dict):
                                 blocks=[Block("agenda", [s.title for s in named])]))
 
     label_fmt = meta.get("section_label", cfg.get("section_label", "{n:02d}"))
+    dividers = meta.get("dividers", cfg.get("dividers", True))
     n = 0
     for sec in doc.sections:
         if sec.title:
             n += 1
-            sub, body = "", sec.blocks
-            if len(body) == 1 and body[0].kind in ("para", "quote") and disp_width(body[0].data) <= 60:
-                sub, body = body[0].data, []
-            slides.append(SlideSpec("section", title=sec.title, subtitle=sub, notes=sec.notes,
-                                    label=label_fmt.format(n=n)))
+            sub, body, first = "", sec.blocks, len(slides)
+            if dividers:
+                if len(body) == 1 and body[0].kind in ("para", "quote") and disp_width(body[0].data) <= 60:
+                    sub, body = body[0].data, []
+                slides.append(SlideSpec("section", title=sec.title, subtitle=sub, notes=sec.notes,
+                                        label=label_fmt.format(n=n)))
             if body:
                 slides += paginate(sec.title, degrade(body), [], cfg)
         elif sec.blocks:
@@ -185,6 +187,8 @@ def plan(doc: Doc, cfg: dict):
                 slides += paginate(sub.title, degrade(sub.blocks), sub.notes, cfg)
             for s in sub.slides:
                 slides += paginate(s.title, degrade(s.blocks), s.notes, cfg)
+        if sec.title and not dividers and first < len(slides):  # the chapter's opening line moves to its first slide
+            slides[first].notes = sec.notes + slides[first].notes
 
     closing = meta.get("closing", cfg.get("closing", False))
     if closing:
