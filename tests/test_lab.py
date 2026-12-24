@@ -247,3 +247,16 @@ def test_template_decks_can_switch_dividers_off_too():
     specs = plan(parse_markdown(PLAIN_CHAPTERS), {})
     assert [sp.role for sp in specs] == ["cover", "agenda", "content", "content"]
     assert specs[-1].notes == ["second chapter", "slide note"]
+
+
+def test_closing_slide_can_come_before_the_appendix(tmp_path):
+    Image.new("RGB", (900, 600), "#808080").save(tmp_path / "photo.png")
+    text = ("---\ntheme: lab\noutline: false\nclosing: Q&A\nclosing_before: Appendix\nclosing_image: photo.png\n---\n"
+            "# T\n\n<!-- n -->\n\n## Main\n\n<!-- n -->\n\n### S\n\n- a\n\n## Appendix\n\n<!-- n -->\n\n### X\n\n- b\n")
+    src, out = tmp_path / "d.md", tmp_path / "d.pptx"
+    src.write_text(text, encoding="utf-8")
+    main(["build", str(src), "-o", str(out)])
+    titles = [[sh.text_frame.text for sh in texts(s)] for s in Presentation(str(out)).slides]
+    assert ["Q&A" in t for t in titles] == [False, False, False, True, False, False]
+    roles = [sp.role for sp in plan(parse_markdown(text), {})]
+    assert roles.index("closing") == len(roles) - 3

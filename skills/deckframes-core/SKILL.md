@@ -58,6 +58,7 @@ recap: false                 # replay the chapter divider before each section, c
 title_format: "{sub} – {title}"
 closing: Q&A                 # closing slide text; false = none
 closing_label: THANK YOU
+closing_before: 附錄          # put the closing slide before this chapter (default: at the end)
 closing_image: assets/night.jpg # full-bleed cropped photo behind the closing title
 max_table_rows: 9            # longer tables split, header repeated
 subtitles: allow             # the user asked for subtitles that are not in source.md: no `subtitle:` warnings

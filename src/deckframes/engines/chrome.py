@@ -575,6 +575,12 @@ class ChromeMixin:
     def closing_photo(self, pg):
         s = self.new_slide(role="closing")
         self.photo_ground(s, self.meta["closing_image"])
+        if self.variants["cover"] == "photo":   # the same translucent box as on the cover
+            self.alpha(self.shape(s, MSO_SHAPE.RECTANGLE, W * 0.16, H * 0.36, W * 0.68, H * 0.27, fill=self.white), 0.82)
+            self.text(s, W * 0.16, H * 0.36, W * 0.68, H * 0.27, self.heading_text(pg.title),
+                      self.title_size(pg.title, W * 0.64, max_size=88, min_size=32, max_lines=2), bold=True,
+                      color=self.title_ink, font="heading", align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+            return
         overlay = self.shape(s, MSO_SHAPE.RECTANGLE, 0, 0, W, H, fill=self.dark_ink)
         self.alpha(overlay, 0.55)
         label = self.meta.get("closing_label", "THANK YOU")

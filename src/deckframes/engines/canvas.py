@@ -482,10 +482,12 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         if meta.get("outline", True) and len(self.chapters) >= 2:
             pages.append(Page("outline"))
         recap = bool(meta.get("recap", False))
-        ci = -1
+        ci, closing_at = -1, None
         for sec in doc.sections:
             if sec.title:
                 ci += 1
+                if sec.title == meta.get("closing_before"):
+                    closing_at = len(pages)
                 dividers, first = meta.get("dividers", True), len(pages)
                 if dividers:
                     pages.append(Page("divider", chapter=ci, notes=sec.notes))
@@ -511,7 +513,8 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                 pages[first].notes = sec.notes + pages[first].notes
         closing = meta.get("closing", "Q&A")
         if closing:
-            pages.append(Page("closing", title=str(closing) if closing is not True else "Q&A"))
+            pages.insert(len(pages) if closing_at is None else closing_at,
+                         Page("closing", title=str(closing) if closing is not True else "Q&A"))
 
         self.flowmap = next((b.data for pg in pages for b in pg.blocks
                              if b.kind == "component" and b.data["type"] == "flowmap"), None)
