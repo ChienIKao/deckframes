@@ -65,7 +65,8 @@ subtitles: allow             # the user asked for subtitles that are not in sour
 section_level: 2
 subsection_level: 3
 slide_level: 4
-visual_below: auto           # text + image slides: true = text on top, image below; auto = only when the side text column keeps wrapping
+visual_below: auto           # text + image slides: true = text on top, image below; auto = only when the side text column keeps wrapping;
+                             # table = only tables introduced by plain sentences go below them
 visual_bleed: 0.35          # inches the image may extend into the side margins
 ---
 ```

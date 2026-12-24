@@ -909,6 +909,9 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         opts0 = single.data.get("opts", []) if single else []
         bleed = float(self.meta.get("visual_bleed", 0) or 0)
         below = "below" in opts0 or (mode_below in ("true", "yes", "1") and "side" not in opts0)
+        if mode_below == "table" and visuals and paras:
+            # a table introduced by plain sentences goes under them at full width; next to bullets it stays at the side
+            below = below or (all(v.kind == "table" for v in visuals) and all(p["bullet"] == "none" for p in paras))
         if visuals and paras and not below and mode_below == "auto" and "side" not in opts0:
             # try the side-by-side split; go below only when its text column would keep wrapping
             if single and info:
