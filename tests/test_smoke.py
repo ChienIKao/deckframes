@@ -211,6 +211,16 @@ def test_visual_below_auto_follows_wrapping(tmp_path):
     assert abs(bled["visual"][2] - long["visual"][2] - 0.7) < 1e-6   # bleed widens the image on both sides
 
 
+def test_visual_below_table_follows_plain_sentences(tmp_path):
+    table = "| a | b |\n|---|---|\n| 1 | 2 |"
+    front = "visual_below: table\n"
+    lead = _image_layout(tmp_path, (1754, 1241), f"One plain sentence.\n\n{table}", front=front)
+    assert lead["mode"] == "below" and lead["visual"][2] > 10       # the table takes the content width
+    assert _image_layout(tmp_path, (1754, 1241), f"- a point\n\n{table}", front=front)["mode"] == "split"
+    assert _image_layout(tmp_path, (1754, 1241), "One plain sentence.\n\n![](img.png)", front=front)["mode"] == "split"
+    assert _image_layout(tmp_path, (1754, 1241), f"One plain sentence.\n\n{table}")["mode"] == "split"
+
+
 COMPONENTS = ROOT / "examples" / "components.md"
 
 
