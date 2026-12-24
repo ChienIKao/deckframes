@@ -101,7 +101,8 @@ class DiagramMixin:
                     a, _ = it["at"]
                     cx = tx + (a + 0.5) * cw
                     dd = min(0.2, cw * 0.6)
-                    self.shape(s, MSO_SHAPE.DIAMOND, cx - dd / 2, ry + rh / 2 - dd / 2, dd, dd, fill=fill)
+                    ink = fill if self.luminance(fill) < 0.75 else self.accent_ink(self.card_accent)  # a pale diamond would vanish
+                    self.shape(s, MSO_SHAPE.DIAMOND, cx - dd / 2, ry + rh / 2 - dd / 2, dd, dd, fill=ink)
                     self.text(s, tx, ry, max(0.1, cx - tx - dd), rh, it["attrs"].get("note", ""), 10,
                               color=self.accent_ink(fill), align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE)
 

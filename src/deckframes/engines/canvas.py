@@ -245,7 +245,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             f.bold = True if fmt.get("bold") else bold
             if fmt.get("italic") or italic:
                 f.italic = True
-            f.color.rgb = rgb(color or self.ink)
+            f.color.rgb = rgb(self.strong if fmt.get("bold") and color in (None, self.ink) else color or self.ink)
             f.name = self.f_code if fmt.get("code") else latin
             rPr = r._r.get_or_add_rPr()
             set_ea(rPr, ea_face)
@@ -254,7 +254,10 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                 rPr.set("altLang", "en-US")
             if spc:
                 rPr.set("spc", str(int(spc * 100)))
-            if fmt.get("hl"):
+            if fmt.get("hl") and self.mark == "underline":
+                f.underline = True
+                f.color.rgb = rgb(self.mark_ink)
+            elif fmt.get("hl"):
                 set_highlight(rPr, (hl_color or self.hl).lstrip("#"))
             if fmt.get("link"):
                 r.hyperlink.address = fmt["link"]
@@ -483,7 +486,8 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         for sec in doc.sections:
             if sec.title:
                 ci += 1
-                pages.append(Page("divider", chapter=ci, notes=sec.notes))
+                if meta.get("dividers", True):
+                    pages.append(Page("divider", chapter=ci, notes=sec.notes))
                 intro = [b for b in sec.blocks]
                 if intro and not (not sec.subsections and self.short_intro(intro)):
                     pages.append(Page("content", title=sec.title, chapter=ci, blocks=intro))
@@ -666,6 +670,10 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
 
     # ------------------------------------------------------------------ chrome for content slides
     def counter_pill(self, s):
+        if self.t.get("style", {}).get("counter") == "plain":
+            self.text(s, W - PAD - 0.6, H - 0.46, 0.6, 0.3, str(self.counter), 11, color=self.muted,
+                      align=PP_ALIGN.RIGHT)
+            return
         self.pill(s, W - PAD - 0.75, H - 0.52, f"{self.counter:02d}", self.white, size=11, shadow=False)
 
     def nav_band(self, s, ci, si):
@@ -1206,13 +1214,14 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                     etree.SubElement(pPr, qn("a:buAutoNum"), type="arabicPeriod", startAt=str(num[lvl]))
                 else:
                     etree.SubElement(pPr, qn("a:buFont"), typeface="Arial")
-                    etree.SubElement(pPr, qn("a:buChar"), char="■" if lvl == 0 else "–")
+                    etree.SubElement(pPr, qn("a:buChar"), char=self.bullet if lvl == 0 else "–")
             else:
                 num.clear()
                 pPr.set("marL", "0")
                 pPr.set("indent", "0")
                 etree.SubElement(pPr, qn("a:buNone"))
-            self.runs(p, pd["text"], sz, bold=pd.get("bold"), color=pd.get("color", self.ink),
+            color = pd.get("color", self.strong if pd.get("bold") else self.ink)
+            self.runs(p, pd["text"], sz, bold=pd.get("bold"), color=color,
                       italic=pd.get("italic"))
             if view is not None and pd.get("step", 0) < view.fade_before:
                 self.fade(p._p)
@@ -1376,15 +1385,23 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             return
         svg = p.suffix.lower() == ".svg"
         cap = 0.5 if d.get("alt") else 0.0
+        card = not svg and self.t.get("style", {}).get("picture") == "card"  # vector drawings sit on the slide itself
+        pad = 0.16 if card else 0.0
         if svg:
             data = p.read_bytes()
             iw, ih = svg_aspect(data), 1.0
         else:
             with Image.open(p) as im:
                 iw, ih = im.size
-        sc = min((w - 0.05) / iw, (h - cap - 0.05) / ih)
+        sc = min((w - 2 * pad - 0.05) / iw, (h - cap - 2 * pad - 0.05) / ih)
         pw, ph = iw * sc, ih * sc
         px, py = x + (w - pw) / 2, y + (h - cap - ph) / 2
+        if card:
+            fw, fh = pw + 2 * pad, ph + 2 * pad
+            frame = self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, px - pad, py - pad, fw, fh, fill=self.white,
+                               line=mix(self.muted, self.ground, 0.8), lw=0.75)
+            frame.adjustments[0] = 0.16 / min(fw, fh)
+            self.soft_shadow(frame, blur=5, dist=3, angle=45, alpha=0.35)
         if not svg and iw / max(0.1, pw) < 90:
             self.warnings.append(f"[{title}] image is low resolution: {iw}px across {pw:.1f}in "
                                  f"(~{iw / max(0.1, pw):.0f} dpi) — use a larger source")
@@ -1394,7 +1411,10 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         else:
             pic = s.shapes.add_picture(str(p), *box)
         self.outline(pic)
-        if d.get("alt"):
+        if d.get("alt") and card:
+            self.text(s, x, py + ph + pad + 0.08, w, 0.32, d["alt"], 13, bold=True, color=self.muted,
+                      align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+        elif d.get("alt"):
             self.pill(s, px, py + ph + 0.1, d["alt"], self.pal(3), size=11, upper=False,
                       font="body")
 
@@ -1410,6 +1430,21 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         self.text(s, x + 0.3, cy + 0.35, w - 0.6, ch - 0.5,
                        [{"text": l or " ", "font": "code"} for l in lines], size, font="code", color="F5F5F5")
         self.pill(s, x + 0.2, cy - 0.2, d.get("lang") or "CODE", self.pal(3), size=11, rot=-3)
+
+    def column_widths(self, rows, w, size):
+        """Table columns sized by their longest cell. When the table has to wrap, columns that need less than
+        an equal share keep their full width (short labels stay on one line) and the long ones split the rest."""
+        weights = [max(disp_width(plain(r[c])) for r in rows) + 2 for c in range(len(rows[0]))]
+        need = [max(self.measure(plain(r[c]), size) for r in rows) + 0.3 for c in range(len(weights))]
+        fixed = {}
+        while sum(need) > w and len(fixed) < len(need):
+            rest = w - sum(fixed.values())
+            short = {c: n for c, n in enumerate(need) if c not in fixed and n <= rest / (len(need) - len(fixed))}
+            if not short:
+                break
+            fixed.update(short)
+        rest, total = w - sum(fixed.values()), sum(v for c, v in enumerate(weights) if c not in fixed)
+        return [fixed[c] if c in fixed else rest * v / total for c, v in enumerate(weights)]
 
     def draw_table(self, s, d, x, y, w, h, title="", header_color=None):
         rows = d["rows"]
@@ -1429,10 +1464,8 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         tblPr = tbl._tbl.tblPr
         tblPr.set("bandRow", "0")
         tblPr.set("firstRow", "1")
-        widths = [max(disp_width(plain(r[c])) for r in rows) + 2 for c in range(nc)]
-        tot = sum(widths)
-        for c in range(nc):
-            tbl.columns[c].width = E(w * widths[c] / tot)
+        for c, cw in enumerate(self.column_widths(rows, w, size)):
+            tbl.columns[c].width = E(cw)
         aligns = d.get("aligns") or []
         amap = {"l": PP_ALIGN.LEFT, "c": PP_ALIGN.CENTER, "r": PP_ALIGN.RIGHT}
         hc = header_color or self.pal(2)
@@ -1449,8 +1482,11 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                 tcPr = cell._tc.get_or_add_tcPr()
                 for k, tag in enumerate(("a:lnL", "a:lnR", "a:lnT", "a:lnB")):
                     ln = etree.Element(qn(tag), w=str(int(self.table_rule * 12700)), cap="flat", cmpd="sng", algn="ctr")
-                    sf = etree.SubElement(ln, qn("a:solidFill"))
-                    etree.SubElement(sf, qn("a:srgbClr"), val=self.table_line)
+                    if self.table_grid or tag == "a:lnT" and r < 2 or tag == "a:lnB" and r in (0, nr - 1):
+                        sf = etree.SubElement(ln, qn("a:solidFill"))
+                        etree.SubElement(sf, qn("a:srgbClr"), val=self.table_line)
+                    else:
+                        etree.SubElement(ln, qn("a:noFill"))
                     tcPr.insert(k, ln)
                 tf = cell.text_frame
                 tf.word_wrap = True
@@ -1511,9 +1547,12 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         """Rounded box in a light tint of `base` with a `base` outline (lifted when the theme has elevation)."""
         base = base or self.card_accent
         kind = kind or (MSO_SHAPE.ROUNDED_RECTANGLE if self.radius > 0 else MSO_SHAPE.RECTANGLE)
-        sp = self.shape(s, kind, x, y, w, h, fill=fill or mix(base, self.ground, 0.88), line=base, lw=lw)
+        sp = self.shape(s, kind, x, y, w, h, fill=fill or mix(base, self.ground, 0.88), line=base if self.card_line else None,
+                        lw=lw)
         if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
             sp.adjustments[0] = min(0.5, max(self.radius, 0.08) * 1.6 / max(0.05, min(w, h)))
+        if not self.card_line:
+            self.soft_shadow(sp, blur=4, dist=3, angle=45, alpha=0.35)
         return self.lift(sp)
 
     def badge_at(self, s, cx, cy, d, label, base=None, size=None):
@@ -1551,7 +1590,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             self.badge_at(s, x + 0.1, y + 0.1, d, f"{k + 1}", base)
         if horizontal:
             ix = x + (0.35 if corner else 0.25)
-            if not corner:
+            if self.badge == "inline":
                 self.badge_at(s, ix + d / 2, y + h / 2, d, f"{k + 1}", base)
                 ix += d + 0.2
             if icon and self.glyph(s, icon, ix, y + 0.15, min(0.9, h - 0.3), h - 0.3, self.accent_ink(base), 0.8):
@@ -1559,7 +1598,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             self.text(s, ix, y + 0.1, x + w - ix - 0.2, h - 0.2, lines, 20, anchor=MSO_ANCHOR.MIDDLE)
         else:
             top = y + (0.42 if corner else 0.25)
-            if not corner:
+            if self.badge == "inline":
                 self.badge_at(s, x + 0.25 + d / 2, top + d / 2, d, f"{k + 1}", base)
                 top += d + 0.15
             align = PP_ALIGN.LEFT
@@ -1574,8 +1613,9 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                 self.legend_tab(s, x + 0.55, y, it["attrs"]["tag"], self.accent_ink(base),
                                 fill=self.ground)
             else:
-                self.pill(s, x + w - 1.2, y - 0.2, it["attrs"]["tag"], base, size=11, upper=False, font="body",
-                          shadow=False)
+                tag = it["attrs"]["tag"]
+                px = x + w - max(1.2, self.pill_width(tag, 11, "body", False) + 0.2)  # a long tag stays on the card
+                self.pill(s, px, y - 0.2, tag, base, size=11, upper=False, font="body", shadow=False)
 
     def card(self, s, it, k, x, y, w, h, horizontal):
         if self.tinted:

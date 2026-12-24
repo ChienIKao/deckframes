@@ -1,0 +1,68 @@
+{
+  "name": "lab",
+  "engine": "canvas",
+  "description": "研究室口試簡報：白底、淡綠雙層導覽列、綠字底線、圖片白色圓角框、淡綠表頭細線表",
+  "colors": {
+    "black": "7FA465",
+    "on_light": "262626",
+    "white": "FFFFFF",
+    "ground": "FFFFFF",
+    "text": "595959",
+    "title": "000000",
+    "muted": "767171",
+    "palette": ["548235", "A9D18E", "E2F0D9", "C5E0B4", "F4B183"],
+    "chapter_cycle": ["E2F0D9"],
+    "negative": "C55A11",
+    "positive": "548235",
+    "highlight": "E2F0D9",
+    "strong": "000000"
+  },
+  "fonts": {
+    "display": "Times New Roman",
+    "heading": "Times New Roman",
+    "label": "Times New Roman",
+    "body": "Times New Roman",
+    "ea": "Microsoft JhengHei",
+    "ea_heading": "Microsoft JhengHei",
+    "code": "Consolas"
+  },
+  "stroke": {
+    "border": 0,
+    "shadow": 0,
+    "thin": 0.75,
+    "thin_shadow": 0,
+    "image": 0,
+    "table": 0.75
+  },
+  "decorations": false,
+  "tilt": false,
+  "style": {
+    "surface": "soft",
+    "radius": 0.08,
+    "cover": "photo",
+    "divider": "panel",
+    "nav": "tabs",
+    "outline": "line",
+    "callout": "tint",
+    "closing": "centered",
+    "decor": [],
+    "card": "tint",
+    "card_accent": "70AD47",
+    "card_line": false,
+    "badge": "none",
+    "shadow": "404040",
+    "mark": "underline",
+    "bullet": "•",
+    "picture": "card",
+    "counter": "plain",
+    "table": "rules",
+    "table_line": "7F7F7F"
+  },
+  "sizes": {
+    "title": 26,
+    "subtitle": 17,
+    "body_max": 18,
+    "body_min": 13,
+    "split_below": 13
+  }
+}

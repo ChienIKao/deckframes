@@ -388,7 +388,7 @@ def test_builtin_themes_have_distinct_styles():
 
     themes = [json.loads(Path(t["path"]).read_text(encoding="utf-8")) for t in list_themes()
               if t["engine"] == "canvas" and t["source"] == "builtin"]
-    assert {t["name"] for t in themes} == {"academic", "aws", "blockframe"}
+    assert {t["name"] for t in themes} == {"academic", "aws", "blockframe", "lab"}
     sigs = {(t["style"]["surface"], t["style"].get("cover"), t["style"].get("nav")) for t in themes if "style" in t}
     assert len(sigs) == len(themes)
 

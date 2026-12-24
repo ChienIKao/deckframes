@@ -82,9 +82,15 @@ class StyleMixin:
         f = theme["fonts"]
         self.f_heading = f.get("heading", f["body"])
         self.f_ea_heading = f.get("ea_heading", f["ea"])
+        self.table_grid = st.get("table", "grid") == "grid"
+        self.strong = theme["colors"].get("strong", self.ink)
+        self.mark = st.get("mark", "highlight")
+        self.bullet = st.get("bullet", "■")
+        self.mark_ink = self.palette[0] if self.luminance(self.palette[0]) < 0.5 else mix(self.palette[0], "000000", 0.45)
         self.stat_colored = st.get("stat_color", False)
         self.card_style = st.get("card", "plain")
         self.badge = st.get("badge", "inline")
+        self.card_line = st.get("card_line", True)
         self.elevation = bool(st.get("elevation", False))
         self.legend = bool(st.get("legend", False))
         self.veil_opacity = float(st.get("veil", 0.84))

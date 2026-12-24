@@ -4,7 +4,7 @@ description: >
   Choose or create the visual theme of a deckframes deck: list built-in themes, import any
   HyperFrames design preset (FRAME.md) as a PowerPoint theme, and edit theme JSON tokens (palette,
   ground, ink, fonts, border/shadow weights, surface / cover / nav variants, decorations). Three
-  built-ins: blockframe, academic and aws. Use when the user asks for a style,
+  built-ins: blockframe, academic, lab and aws. Use when the user asks for a style,
   a colour scheme, a HyperFrames look, or to restyle an existing deck.
 ---
 
@@ -31,9 +31,10 @@ divider / nav / outline / callout / closing variant, a background, a texture and
 |---|---|
 | `blockframe` (default) | Neo-Brutalism: thick black outlines, hard shadows, candy colours per chapter, star bursts |
 | `academic` | Lab-meeting / thesis style: white, blue pill nav bar, gold rule, serif titles, gold-outlined tinted cards with corner number badges and soft shadows, note-card callouts, editorial cover with authors and affiliations |
+| `lab` | Thesis-defense style: white, pale-green two-row tab nav with round logos, photo cover with translucent title boxes, green underlined key phrases, framed pictures, ruled tables, plain page numbers |
 | `aws` | AWS look: white, squid-ink navy, orange title rule and chapter numbers, console-grey cards, architecture-icon category colours |
 
-Match the theme to the audience: `academic` for lab meetings, defenses and reports; `aws` for
+Match the theme to the audience: `academic` or `lab` for lab meetings, defenses and reports; `aws` for
 technical and cloud-architecture talks; `blockframe` for pitches, classes and events. For any other
 look, import a HyperFrames design or scaffold a new theme (below).
 
@@ -74,7 +75,8 @@ or `--from` another theme) → edit the tokens below (the file's `_edit` key rep
 | `fonts.ea` | CJK font (default Microsoft JhengHei) |
 | `stroke.border` / `thin` | outline weights in pt (0 = no outline) |
 | `stroke.shadow` / `thin_shadow` | hard shadow offsets in pt (0 = no shadow) |
-| `stroke.image` | thin outline around pictures in pt (default 1; 0 = none). Pictures never get a card or shadow |
+| `stroke.image` | thin outline around pictures in pt (default 1; 0 = none). Pictures get no card or shadow unless `style.picture` is `card` |
+| `colors.strong` | ink of bold text and sub-headings in the body (default = text) |
 | `decorations` / `tilt` | star bursts, stripe tiles, dot grids / rotated cards on or off |
 | `sizes.title` `subtitle` `body_max` `body_min` `split_below` | type scale in pt |
 | `fonts.heading` / `ea_heading` | title font (Latin / CJK); defaults to body fonts |
@@ -88,14 +90,20 @@ or `--from` another theme) → edit the tokens below (the file's `_edit` key rep
 |---|---|
 | `surface` | how cards and boxes are drawn: `brutal` `pixel` `flat` `outline` `soft` `glass` `clay` `neu` `paper` `sketch` `neon` `luxury` `ornate` |
 | `radius` | corner rounding 0 – 0.5 |
-| `cover` | `split` `centered` `poster` `editorial` (authors / affiliations block) `frame` `bento` `minimal` |
+| `cover` | `split` `centered` `poster` `editorial` (authors / affiliations block) `photo` (full-bleed `cover_image`) `frame` `bento` `minimal` |
 | `divider` | `panel` `hero` `centered` `band` `minimal` |
-| `nav` | `band` `pills` `underline` `breadcrumb` `none` |
+| `nav` | `band` `tabs` (chapters over a bar, sections in a pill, round logos) `pills` `underline` `breadcrumb` `none` |
 | `outline` | `line` `list` `grid` |
 | `callout` | `pill` `banner` (full-width coloured bar) `tint` (tinted box with icon) `card` (tinted note card, accent outline, icon disc on its corner) |
 | `card` | box treatment inside infographics: `plain` (solid palette fills, default) or `tint` (light tint of the accent, accent outline, dark ink — cards, steps, flow, stats, stack, matrix, pyramid, cycle, diagram groups) |
 | `card_accent` | accent of tinted boxes, badges and arrows; defaults to `accent_line`, then the first palette colour |
-| `badge` | item numbers on tinted cards: `inline` (inside the card) or `corner` (a disc on the card's top-left corner) |
+| `badge` | item numbers on tinted cards: `inline` (inside the card), `corner` (a disc on the card's top-left corner) or `none` |
+| `card_line` | `false`: tinted boxes lose their outline and get a soft shadow instead |
+| `mark` | how `==text==` looks in the body: `highlight` (default) or `underline` (accent ink, underlined) |
+| `bullet` | first-level bullet character (default `■`) |
+| `picture` | `card` puts photos and charts on a rounded white card with a soft shadow and a plain caption; SVG drawings stay bare |
+| `table` | `grid` (default) or `rules` (horizontal rules only) |
+| `counter` | `plain` prints the page number without the pill |
 | `elevation` | `true` adds a soft drop shadow under cards, badges, the current nav pills and callouts (for `outline` / `flat` surfaces, which have no shadow of their own) |
 | `legend` | `true`: card tags and `mapping` labels sit on the box's top border like a fieldset legend (✗ Problem 1 / ✓ Solution 1) |
 | `veil` | opacity of the veil an `+++ overlay` step lays over the slide below (default 0.84) |
