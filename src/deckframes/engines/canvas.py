@@ -328,7 +328,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         if it["desc"]:
             lines.append({"text": it["desc"], "size": desc, "color": self.card_muted, "space_after": 2})
         for c in it["children"] + it["extra"]:
-            lines.append({"text": "■ " + c, "size": child, "color": self.card_muted})
+            lines.append({"text": self.bullet + " " + c, "size": child, "color": self.card_muted})
         return lines
 
     def pill_width(self, text, size, font="label", upper=True):
@@ -486,10 +486,11 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         for sec in doc.sections:
             if sec.title:
                 ci += 1
-                if meta.get("dividers", True):
+                dividers, first = meta.get("dividers", True), len(pages)
+                if dividers:
                     pages.append(Page("divider", chapter=ci, notes=sec.notes))
                 intro = [b for b in sec.blocks]
-                if intro and not (not sec.subsections and self.short_intro(intro)):
+                if intro and not (dividers and not sec.subsections and self.short_intro(intro)):
                     pages.append(Page("content", title=sec.title, chapter=ci, blocks=intro))
             elif sec.blocks:
                 pages.append(Page("content", blocks=sec.blocks, notes=sec.notes))
@@ -506,6 +507,8 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                 for sl in sub.slides:
                     pages.append(Page("content", title=sl.title, subtitle=sl.subtitle, chapter=chap, sub=si,
                                       blocks=sl.blocks, notes=sl.notes, locate=sl.locate))
+            if sec.title and not dividers and first < len(pages):  # the chapter's opening line moves to its first slide
+                pages[first].notes = sec.notes + pages[first].notes
         closing = meta.get("closing", "Q&A")
         if closing:
             pages.append(Page("closing", title=str(closing) if closing is not True else "Q&A"))
@@ -1158,7 +1161,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         only_quote = not visuals and len(text) == 1 and text[0].kind == "quote"
         if lay["mode"] == "showcase":
             self.draw_showcase_text(s, pg, visuals[0].data, x, y, w, h)
-            self.draw_visuals(s, visuals, *lay["visual"], pg.title)
+            self.draw_visuals(s, [Block("image", {**visuals[0].data, "caption": False})], *lay["visual"], pg.title)
         elif statement:
             self.draw_statement(s, paras, x, y, w, h)
         elif only_quote:
@@ -1384,23 +1387,25 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             self.warnings.append(f"[{title}] image not found: {d['path']}")
             return
         svg = p.suffix.lower() == ".svg"
-        cap = 0.5 if d.get("alt") else 0.0
-        card = not svg and self.t.get("style", {}).get("picture") == "card"  # vector drawings sit on the slide itself
-        pad = 0.16 if card else 0.0
+        framed = self.t.get("style", {}).get("picture") == "card"
+        card = framed and not svg  # vector drawings sit on the slide itself
+        caption = d.get("alt") if d.get("caption", True) else ""
+        cap = min(0.5, h / 3) if caption else 0.0
+        pad = min(0.16, w / 10, (h - cap) / 10) if card else 0.0
         if svg:
             data = p.read_bytes()
             iw, ih = svg_aspect(data), 1.0
         else:
             with Image.open(p) as im:
                 iw, ih = im.size
-        sc = min((w - 2 * pad - 0.05) / iw, (h - cap - 2 * pad - 0.05) / ih)
+        sc = min(max(0.05, w - 2 * pad - 0.05) / iw, max(0.05, h - cap - 2 * pad - 0.05) / ih)
         pw, ph = iw * sc, ih * sc
         px, py = x + (w - pw) / 2, y + (h - cap - ph) / 2
         if card:
             fw, fh = pw + 2 * pad, ph + 2 * pad
             frame = self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, px - pad, py - pad, fw, fh, fill=self.white,
                                line=mix(self.muted, self.ground, 0.8), lw=0.75)
-            frame.adjustments[0] = 0.16 / min(fw, fh)
+            frame.adjustments[0] = min(0.5, 0.16 / min(fw, fh))
             self.soft_shadow(frame, blur=5, dist=3, angle=45, alpha=0.35)
         if not svg and iw / max(0.1, pw) < 90:
             self.warnings.append(f"[{title}] image is low resolution: {iw}px across {pw:.1f}in "
@@ -1411,11 +1416,12 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         else:
             pic = s.shapes.add_picture(str(p), *box)
         self.outline(pic)
-        if d.get("alt") and card:
-            self.text(s, x, py + ph + pad + 0.08, w, 0.32, d["alt"], 13, bold=True, color=self.muted,
+        if caption and framed:
+            size = max(9, min(13, int(w / self.measure(caption, 1))))
+            self.text(s, x, py + ph + pad + 0.08, w, 0.32, caption, size, bold=True, color=self.muted,
                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        elif d.get("alt"):
-            self.pill(s, px, py + ph + 0.1, d["alt"], self.pal(3), size=11, upper=False,
+        elif caption:
+            self.pill(s, px, py + ph + 0.1, caption, self.pal(3), size=11, upper=False,
                       font="body")
 
     def draw_code(self, s, d, x, y, w, h, title=""):
@@ -1434,8 +1440,9 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
     def column_widths(self, rows, w, size):
         """Table columns sized by their longest cell. When the table has to wrap, columns that need less than
         an equal share keep their full width (short labels stay on one line) and the long ones split the rest."""
-        weights = [max(disp_width(plain(r[c])) for r in rows) + 2 for c in range(len(rows[0]))]
-        need = [max(self.measure(plain(r[c]), size) for r in rows) + 0.3 for c in range(len(weights))]
+        columns = list(zip(*rows))
+        weights = [max(disp_width(plain(text)) for text in col) + 2 for col in columns]
+        need = [max(self.measure(text, size) for text in col) + 0.3 for col in columns]
         fixed = {}
         while sum(need) > w and len(fixed) < len(need):
             rest = w - sum(fixed.values())
@@ -1551,9 +1558,10 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                         lw=lw)
         if kind == MSO_SHAPE.ROUNDED_RECTANGLE:
             sp.adjustments[0] = min(0.5, max(self.radius, 0.08) * 1.6 / max(0.05, min(w, h)))
-        if not self.card_line:
+        self.lift(sp)
+        if not self.card_line and sp._element.spPr.find(qn("a:effectLst")) is None:  # still needs an edge
             self.soft_shadow(sp, blur=4, dist=3, angle=45, alpha=0.35)
-        return self.lift(sp)
+        return sp
 
     def badge_at(self, s, cx, cy, d, label, base=None, size=None):
         """Circular number / icon badge centred on (cx, cy) — sits on a card's corner with `badge: corner`."""
@@ -1614,7 +1622,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                                 fill=self.ground)
             else:
                 tag = it["attrs"]["tag"]
-                px = x + w - max(1.2, self.pill_width(tag, 11, "body", False) + 0.2)  # a long tag stays on the card
+                px = max(x, x + w - max(1.2, self.pill_width(tag, 11, "body", False) + 0.2))  # stays on the card
                 self.pill(s, px, y - 0.2, tag, base, size=11, upper=False, font="body", shadow=False)
 
     def card(self, s, it, k, x, y, w, h, horizontal):
@@ -1669,7 +1677,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             cw = (w - gap * (n - 1)) / n
             need = 0.55 + 0.4 + max(self.lines_height(
                 [{"text": it["title"], "size": 20, "space_after": 6}, {"text": it["desc"] or "", "size": 15}]
-                + [{"text": "■ " + c, "size": 14} for c in it["children"]], cw - 0.4) for it in items)
+                + [{"text": self.bullet + " " + c, "size": 14} for c in it["children"]], cw - 0.4) for it in items)
             ch = min(h, max(2.8, need))
             cy = y + (h - ch) / 2
             for k in range(n - 1):
@@ -1787,7 +1795,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
                 tx, tw = x + d + 0.55, w - d - 0.75
                 head = {"text": it["title"], "size": 19, "bold": True, "color": self.title_ink}
                 body = [{"text": it["desc"], "size": 15, "color": self.muted}] if it["desc"] else []
-                body += [{"text": "■ " + c, "size": 13, "color": self.muted} for c in it["children"]]
+                body += [{"text": self.bullet + " " + c, "size": 13, "color": self.muted} for c in it["children"]]
                 hh = self.lines_height([head], tw)
                 bh = self.lines_height(body, tw) if body else 0
                 ty = cy - (hh + 0.14 + bh) / 2
@@ -1808,7 +1816,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         lines = [{"text": it["title"], "size": 20, "bold": True, "color": self.card_ink, "space_after": 6}]
         if it["desc"]:
             lines.append({"text": it["desc"], "size": 15, "color": self.card_muted})
-        lines += [{"text": "■ " + c, "size": 14, "color": self.card_muted} for c in it["children"]]
+        lines += [{"text": self.bullet + " " + c, "size": 14, "color": self.card_muted} for c in it["children"]]
         self.text(s, cx + 0.2, cy + 0.75, cw - 0.4, ch - 0.9, lines, 20)
 
     def step_row(self, s, it, k, x, cy, w, step, lx, dsz):
@@ -1820,7 +1828,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         lines = [{"text": it["title"], "size": 20, "bold": True, "color": self.title_ink, "space_after": 2}]
         if it["desc"]:
             lines.append({"text": it["desc"], "size": 15, "color": self.muted})
-        lines += [{"text": "■ " + c, "size": 14, "color": self.muted} for c in it["children"]]
+        lines += [{"text": self.bullet + " " + c, "size": 14, "color": self.muted} for c in it["children"]]
         self.text(s, lx + dsz / 2 + 0.3, cy - step / 2, w - dsz - 0.7, step, lines, 20, anchor=MSO_ANCHOR.MIDDLE)
 
     def comp_flow(self, s, d, x, y, w, h):
@@ -1934,7 +1942,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         cw = (w - gap * (n - 1)) / n
         hh = 0.95
         need = hh + 0.7 + max(self.lines_height(
-            [{"text": "■ " + c, "size": 19, "space_after": 10} for c in it["children"] + it["extra"]], cw - 0.7)
+            [{"text": self.bullet + " " + c, "size": 19, "space_after": 10} for c in it["children"] + it["extra"]], cw - 0.7)
             for it in items)
         ch = min(h, max(2.6, need))
         y += (h - ch) / 2
@@ -1964,7 +1972,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             if it["desc"]:
                 head.append({"text": it["desc"], "size": 13, "color": self.on(hc)})
             self.text(s, cx, y, cw, hh, head, 24, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        lines = [{"text": "■ " + c, "size": 19, "color": self.card_ink, "space_after": 10}
+        lines = [{"text": self.bullet + " " + c, "size": 19, "color": self.card_ink, "space_after": 10}
                  for c in it["children"] + it["extra"]]
         if lines:
             self.text(s, cx + 0.35, y + hh + 0.35, cw - 0.7, h - hh - 0.5, lines, 19)

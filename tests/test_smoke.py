@@ -223,7 +223,7 @@ def test_new_components_parse():
 
 
 def test_components_render_on_many_themes(tmp_path):
-    for theme in ["academic", "aws", "blockframe"]:
+    for theme in ["academic", "aws", "blockframe", "lab"]:
         out = tmp_path / f"{theme}.pptx"
         try:
             main(["build", str(COMPONENTS), "--theme", theme, "-o", str(out)])
@@ -287,7 +287,7 @@ def test_annotate_focus_preserves_picture(tmp_path):
                    f"```annotate img={img} build=focus\n"
                    "- Summary | Overview | area: 0,0,100,25\n- Plot | Detail | area: 10,30,80,60\n```\n"
                    "+++ dim\n\nA final note.\n", encoding="utf-8")
-    for theme in ["blockframe", "academic", "aws"]:
+    for theme in ["blockframe", "academic", "aws", "lab"]:
         out = tmp_path / f"focus-{theme}.pptx"
         main(["build", str(src), "--theme", theme, "-o", str(out)])
         slides = list(Presentation(str(out)).slides)[2:]
@@ -365,7 +365,7 @@ group Deliver: 7-12
 ```
 > [!HINT] Keep a working example ready.
 """, encoding="utf-8")
-    for theme in ["blockframe", "academic", "aws"]:
+    for theme in ["blockframe", "academic", "aws", "lab"]:
         out = tmp_path / f"patterns-{theme}.pptx"
         main(["build", str(src), "--theme", theme, "-o", str(out)])
         report = check(out)

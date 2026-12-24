@@ -1,4 +1,6 @@
 """The `lab` theme and the style switches it adds (tab nav, underlined marks, framed pictures, ruled tables)."""
+import json
+
 import pytest
 from PIL import Image
 from pptx import Presentation
@@ -7,6 +9,8 @@ from pptx.util import Inches
 
 from deckframes.check import check
 from deckframes.cli import main
+from deckframes.engines.canvas import Canvas, Page
+from deckframes.layout import plan
 from deckframes.lint import missing_notes
 from deckframes.markdown import parse_markdown
 from deckframes.themes import resolve_theme
@@ -69,9 +73,9 @@ def build(tmp_path):
     (tmp_path / "mark.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">'
                                        '<rect width="40" height="20" fill="#548235"/></svg>', encoding="utf-8")
 
-    def run(theme="lab", dividers="false"):
+    def run(theme="lab", dividers="false", extra=""):
         src, out = tmp_path / "d.md", tmp_path / "d.pptx"
-        src.write_text(DECK.format(theme=theme, dividers=dividers), encoding="utf-8")
+        src.write_text(DECK.format(theme=theme, dividers=dividers) + extra, encoding="utf-8")
         main(["build", str(src), "-o", str(out)])
         assert check(out)["ok"]
         return list(Presentation(str(out)).slides)
@@ -133,3 +137,113 @@ def test_other_themes_keep_their_look(build):
     slide = build(theme="academic")[1]
     assert run_of(slide, "queues grow")._r.rPr.find(qn("a:highlight")) is not None
     assert not frames(slide, content_picture(slide))
+
+
+@pytest.fixture
+def canvas(tmp_path):
+    Image.new("RGB", (900, 600), "#808080").save(tmp_path / "photo.png")
+    (tmp_path / "mark.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"/>', encoding="utf-8")
+
+    def make(meta=None, colors=None, **style):
+        tokens = json.loads(json.dumps(resolve_theme("lab")[0]))
+        tokens["style"].update(style)
+        tokens["colors"].update(colors or {})
+        return Canvas(tokens, meta or {}, tmp_path)
+    return make
+
+
+def texts(slide):
+    return [sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text]
+
+
+def size_of(shape):
+    return shape.text_frame.paragraphs[0].runs[0].font.size.pt
+
+
+def assert_on_slide(slide):
+    for sh in slide.shapes:
+        assert sh.width > 0 and (sh.height > 0 or sh._element.tag == qn("p:cxnSp"))
+        assert sh.left >= 0 and sh.left + sh.width <= Inches(13.34)
+
+
+@pytest.mark.parametrize("chapters", [5, 9])
+def test_tab_nav_keeps_long_names_between_the_logos(canvas, chapters):
+    sections = "".join(f"\n### Multi-scale forecasting model design {k}\n\n- a\n" for k in range(7))
+    c = canvas({"logo_left": "mark.svg", "logo_right": "mark.svg"})
+    c.chapters = parse_markdown("# T\n" + "".join(f"\n## 研究方法與平台建置 {k}\n{sections}"
+                                                   for k in range(chapters))).sections
+    slide = c.new_slide()
+    c.nav_tabs(slide, chapters - 1, 6)
+    assert_on_slide(slide)
+    for sh in texts(slide):
+        assert sh.left >= Inches(1.5) and sh.left + sh.width <= Inches(11.9)
+    names = [sh for sh in texts(slide) if sh.text_frame.text.startswith("研究方法")]
+    assert all(c.measure(sh.text_frame.text, size_of(sh), "heading") <= sh.width / Inches(1) for sh in names)
+
+
+def test_photo_cover_wraps_a_long_title_and_keeps_long_lines_on_the_slide(canvas):
+    c = canvas({"cover_image": "missing.png", "eyebrow": True, "authors": "Author Name;" * 12,
+                "affiliations": "Department of Something Long"})
+    title = "結合可解釋多尺度預測與情境生成之都市人流分析平台：以臺北市與新北市的電信信令資料為例"
+    c.render_cover(Page("cover", title=title, subtitle="A Long English Title " * 8))
+    slide = c.prs.slides[0]
+    assert_on_slide(slide)
+    for sh in texts(slide):
+        pt, room = size_of(sh), sh.width / Inches(1) - 0.2
+        lines = -(-c.measure(sh.text_frame.text, pt, "heading") // room)
+        assert lines * pt * 1.2 / 72 <= sh.height / Inches(1)
+    assert max(size_of(sh) for sh in texts(slide)) >= 24
+
+
+@pytest.mark.parametrize("w, h", [(0.3, 0.3), (5, 0.4), (0.2, 4)])
+def test_picture_in_a_tiny_area_keeps_a_positive_size(canvas, w, h):
+    c = canvas()
+    slide = c.new_slide()
+    c.draw_image(slide, {"path": "photo.png", "alt": "Crowd"}, 1, 1, w, h)
+    assert_on_slide(slide)
+
+
+@pytest.mark.parametrize("name", ["photo.png", "mark.svg"])
+def test_captions_are_plain_text_that_fits_the_area(canvas, name):
+    c = canvas()
+    slide = c.new_slide()
+    c.draw_image(slide, {"path": name, "alt": "各時段的實際人數與預測人數，信義商圈"}, 1, 1, 4.2, 3)
+    caption = texts(slide)[-1]
+    assert caption.fill.type is None or caption.fill.type == 5  # no filled pill behind the words
+    assert c.measure(caption.text_frame.text, size_of(caption)) <= caption.width / Inches(1)
+
+
+def test_picture_page_prints_its_caption_once(build):
+    slide = build(extra="\n#### Photo\n\n![Only caption](photo.png)\n")[-1]
+    assert [sh.text_frame.text for sh in texts(slide)].count("Only caption") == 1
+
+
+def test_borderless_cards_have_one_shadow(canvas):
+    c = canvas(surface="flat", elevation=True)
+    box = c.tint_box(c.new_slide(), 1, 1, 3, 2)
+    assert len(box._element.spPr.findall(".//" + qn("a:outerShdw"))) == 1
+
+
+def test_marks_stay_readable_on_a_dark_ground(canvas):
+    assert Canvas.luminance(canvas(colors={"ground": "101010"}).mark_ink) > 0.5
+
+
+PLAIN_CHAPTERS = ("---\ntheme: lab\noutline: false\nclosing: false\ndividers: false\n---\n# T\n\n<!-- open -->\n\n"
+                  "## A\n\n<!-- first chapter -->\n\nShort intro.\n\n"
+                  "## B\n\n<!-- second chapter -->\n\n### S\n\n#### P\n\n- point\n\n<!-- slide note -->\n")
+
+
+def test_chapter_text_survives_without_dividers(tmp_path):
+    src, out = tmp_path / "d.md", tmp_path / "d.pptx"
+    src.write_text(PLAIN_CHAPTERS, encoding="utf-8")
+    main(["build", str(src), "-o", str(out)])
+    _, intro, page = Presentation(str(out)).slides
+    assert "Short intro." in [sh.text_frame.text for sh in texts(intro)]
+    assert intro.notes_slide.notes_text_frame.text == "first chapter"
+    assert page.notes_slide.notes_text_frame.text == "second chapter\n\nslide note"
+
+
+def test_template_decks_can_switch_dividers_off_too():
+    specs = plan(parse_markdown(PLAIN_CHAPTERS), {})
+    assert [sp.role for sp in specs] == ["cover", "agenda", "content", "content"]
+    assert specs[-1].notes == ["second chapter", "slide note"]

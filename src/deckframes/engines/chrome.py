@@ -359,21 +359,28 @@ class ChromeMixin:
         """Thesis defense: full-bleed `cover_image` under a pale veil, text in translucent boxes on the left."""
         s = self.new_slide(notes=pg.notes, role="cover")
         m = self.meta
-        if m.get("cover_image"):
-            self.photo_ground(s, m["cover_image"])
-        else:
+        if not (m.get("cover_image") and self.photo_ground(s, m["cover_image"])):
             self.shape(s, MSO_SHAPE.RECTANGLE, 0, 0, W, H, fill=self.ch_color(0))
+
+        def box(text, width, most, least, lines, pad):
+            """(text, pt, width, height): the largest size at which the text takes at most `lines` lines."""
+            pt = next((z for z in range(most, least, -1)
+                       if self.measure(text, z, "heading") <= width * (lines - 0.1 * (lines > 1))), least)
+            need = self.measure(text, pt, "heading")
+            return text, pt, min(width, need) + 0.9, pad + math.ceil(need / width) * pt * 1.5 / 72
+
         title = self.heading_text(pg.title)
-        size = self.title_size(title, 9.6, 34, 28, max_lines=1)
-        size = size if self.measure(title, size, "heading") <= 9.6 else self.title_size(title, 9.6, 34, 24, max_lines=2)
-        lines = math.ceil(self.measure(title, size, "heading") / 9.6)
-        who = "　".join(str(m[k]).replace(";", "、") for k in ("affiliations", "authors", "author", "date") if m.get(k))
-        rows = [(m.get("eyebrow", ""), 16, 0.62), (title, size, 0.45 + lines * size * 1.5 / 72),
-                (pg.subtitle, 16, 0.6), (who, 16, 0.62)]
+        one_line = self.measure(title, 28, "heading") <= 9.6
+        who = "　".join(str(m[k]).strip("; ").replace(";", "、")
+                       for k in ("affiliations", "authors", "author", "date") if m.get(k))
+        eyebrow = m.get("eyebrow")
+        rows = [box(eyebrow if isinstance(eyebrow, str) else "", 11.2, 16, 12, 1, 0.28),
+                box(title, 9.6, 34, 28 if one_line else 20, 1 if one_line else 2, 0.45),
+                box(pg.subtitle or "", 11.2, 16, 12, 1, 0.28), box(who, 11.2, 16, 12, 1, 0.28)]
         rows = [r for r in rows if r[0]]
         y = (H - sum(h for *_, h in rows) - 0.16 * (len(rows) - 1)) / 2
-        for text, pt, h in rows:
-            w = 10.4 if text == title else self.measure(text, pt, "heading") + 0.9
+        for text, pt, w, h in rows:
+            w = 10.5 if text == title else w
             self.alpha(self.shape(s, MSO_SHAPE.RECTANGLE, 0.42, y, w, h, fill=self.white), 0.86)
             self.text(s, 0.78, y, w - 0.5, h, text, pt, bold=True, color=self.title_ink, font="heading",
                       anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.25 if text == title else None)
@@ -393,18 +400,21 @@ class ChromeMixin:
                 left, right = (1.55, right) if key == "logo_left" else (left, W - 1.5)
         self.line(s, left, 0.58, right, 0.58, color=mix(ink, col, 0.82), width=0.75)
         slot = min(1.95, (right - left) / len(self.chapters))
+        widest = max(self.measure(ch.title, 1, "heading") for ch in self.chapters)
+        size, bar = min(15, int((slot - 0.1) / widest)), min(0.72, slot * 0.7)
         for k, ch in enumerate(self.chapters):
             cx = left + slot * (k + 0.5)
-            self.text(s, cx - slot / 2, 0.13, slot, 0.36, ch.title, 15, bold=True, color=ink if k == ci else faint,
+            self.text(s, cx - slot / 2, 0.13, slot, 0.36, ch.title, size, bold=True, color=ink if k == ci else faint,
                       align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, font="heading")
             if k == ci:
-                self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, cx - 0.36, 0.5, 0.72, 0.08, fill=self.pal(1))
+                self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, cx - bar / 2, 0.5, bar, 0.08, fill=self.pal(1))
         subs = self.chapters[ci].subsections
-        size = 12
-        while size > 8 and sum(self.measure(x.title, size) + 0.4 for x in subs) > right - left:
+        size, room = 12, right - left
+        while size > 8 and sum(self.measure(x.title, size, "heading") + 0.4 for x in subs) > room:
             size -= 1
-        widths = [self.measure(x.title, size) + 0.4 for x in subs]
-        x = min(max(left, left + slot * (ci + 0.5) - sum(widths) / 2), right - sum(widths))
+        widths = [self.measure(x.title, size, "heading") + 0.4 for x in subs]
+        widths = [w * min(1, room / sum(widths)) for w in widths]
+        x = max(left, min(left + slot * (ci + 0.5) - sum(widths) / 2, right - sum(widths)))
         for k, (sub, w) in enumerate(zip(subs, widths)):
             if k == si:
                 sp = self.shape(s, MSO_SHAPE.ROUNDED_RECTANGLE, x + 0.02, 0.67, w - 0.04, 0.33, fill=self.pal(3))
@@ -559,6 +569,7 @@ class ChromeMixin:
             else:
                 shape.crop_top = shape.crop_bottom = (1 - ratio / target) / 2
             shape.left, shape.top, shape.width, shape.height = E(0), E(0), E(W), E(H)
+        return pic
 
     # ------------------------------------------------------------------ closings
     def closing_photo(self, pg):

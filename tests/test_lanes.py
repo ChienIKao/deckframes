@@ -24,7 +24,7 @@ def overlaps(a, b):
             and a.top < b.top + b.height - 2 and b.top < a.top + a.height - 2)
 
 
-@pytest.mark.parametrize("theme", ["academic", "aws", "blockframe"])
+@pytest.mark.parametrize("theme", ["academic", "aws", "blockframe", "lab"])
 def test_dense_lanes_keep_items_and_notes_inside_bands(tmp_path, theme):
     body = "\n".join(f"- 2024 | Method-{i} | lane: Dense | note: Workshop-{i}" for i in range(8))
     body += "\n- 2023 | Early | lane: Sparse | note: Venue"

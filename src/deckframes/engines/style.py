@@ -86,7 +86,9 @@ class StyleMixin:
         self.strong = theme["colors"].get("strong", self.ink)
         self.mark = st.get("mark", "highlight")
         self.bullet = st.get("bullet", "■")
-        self.mark_ink = self.palette[0] if self.luminance(self.palette[0]) < 0.5 else mix(self.palette[0], "000000", 0.45)
+        light = self.luminance(self.ground) >= 0.5        # underlined marks have to stand out from the ground
+        self.mark_ink = self.palette[0] if (self.luminance(self.palette[0]) < 0.5) == light \
+            else mix(self.palette[0], "000000" if light else "FFFFFF", 0.45)
         self.stat_colored = st.get("stat_color", False)
         self.card_style = st.get("card", "plain")
         self.badge = st.get("badge", "inline")
