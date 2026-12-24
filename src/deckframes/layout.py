@@ -166,10 +166,12 @@ def plan(doc: Doc, cfg: dict):
 
     label_fmt = meta.get("section_label", cfg.get("section_label", "{n:02d}"))
     dividers = meta.get("dividers", cfg.get("dividers", True))
-    n = 0
+    n, closing_at = 0, None
     for sec in doc.sections:
         if sec.title:
             n += 1
+            if sec.title == meta.get("closing_before"):
+                closing_at = len(slides)
             sub, body, first = "", sec.blocks, len(slides)
             if dividers:
                 if len(body) == 1 and body[0].kind in ("para", "quote") and disp_width(body[0].data) <= 60:
@@ -192,5 +194,6 @@ def plan(doc: Doc, cfg: dict):
 
     closing = meta.get("closing", cfg.get("closing", False))
     if closing:
-        slides.append(SlideSpec("closing", title=str(closing) if closing is not True else "謝謝聆聽"))
+        slides.insert(len(slides) if closing_at is None else closing_at,
+                      SlideSpec("closing", title=str(closing) if closing is not True else "謝謝聆聽"))
     return slides
