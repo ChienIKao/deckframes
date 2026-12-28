@@ -532,6 +532,40 @@ def test_preview_reports_renderer_failure(tmp_path, monkeypatch):
     assert "powerpoint: PowerPoint could not open the file." in str(e.value)
 
 
+def test_preview_quits_powerpoint_only_when_no_other_deck_is_open(tmp_path, monkeypatch):
+    import sys
+
+    import pytest
+
+    from deckframes import preview
+
+    if sys.platform != "win32":
+        pytest.skip("PowerPoint is Windows-only")
+    fake = """function New-Object($ComObject) {
+      $pp = [pscustomobject]@{ ProtectedViewWindows = @() }
+      $pp | Add-Member ScriptMethod Quit { Set-Content 'QUIT' x }
+      $pp | Add-Member ScriptProperty Presentations {
+        $all = [pscustomobject]@{ Count = $global:decks }
+        $all | Add-Member ScriptMethod Open {
+          $global:decks++
+          $deck = [pscustomobject]@{}
+          $deck | Add-Member ScriptMethod SaveAs { param($folder) Set-Content "$folder\\Slide1.PNG" x }
+          $deck | Add-Member ScriptMethod Close { $global:decks-- }
+          $deck }
+        $all }
+      $pp }; """
+    run = preview._powershell
+    monkeypatch.setattr(preview, "has_powerpoint", lambda: True)
+    for decks in (0, 1):
+        out, quit_file = tmp_path / f"out{decks}", tmp_path / f"quit{decks}"
+        out.mkdir()
+        monkeypatch.setattr(preview, "_powershell", lambda script: run(
+            f"$global:decks = {decks}; " + fake.replace("QUIT", str(quit_file)) + script))
+        assert preview.via_powerpoint(tmp_path / "x.pptx", out)
+        assert (out / "slide-001.png").exists()
+        assert quit_file.exists() == (decks == 0)
+
+
 def test_powershell_output_is_utf8():
     import sys
 

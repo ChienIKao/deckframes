@@ -861,7 +861,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             title_w = w - self.map_width(pg.locate) - 0.3
             body_y = top + MAP_H + 0.2
         elif visuals and visuals[0].kind == "component" and visuals[0].data["type"] == "flowmap":
-            body_y, bottom = top + 0.75, H - 0.6  # the full chart takes the whole slide
+            body_y, bottom = top + 0.7, H - 0.52  # the full chart takes the whole slide
         single = visuals[0] if len(visuals) == 1 and visuals[0].kind == "image" else None
         info = self.img_info(single.data) if single else None
         out = {"mode": "", "title_w": title_w, "text": (x, body_y, w, bottom - body_y), "visual": None, "callouts": []}
