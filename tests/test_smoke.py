@@ -532,6 +532,51 @@ def test_preview_reports_renderer_failure(tmp_path, monkeypatch):
     assert "powerpoint: PowerPoint could not open the file." in str(e.value)
 
 
+def test_preview_leaves_powerpoint_as_the_user_had_it(tmp_path, monkeypatch):
+    import sys
+
+    import pytest
+
+    from deckframes import preview
+
+    if sys.platform != "win32":
+        pytest.skip("PowerPoint is Windows-only")
+    fake = """function Get-Process { if ($global:running) { 'POWERPNT' } }
+    function New-Object {
+      $pp = [pscustomobject]@{ ProtectedViewWindows = @() }
+      $pp | Add-Member ScriptMethod Quit { Set-Content 'QUIT' x }
+      $pp | Add-Member ScriptProperty Presentations {
+        $all = [pscustomobject]@{ Count = $global:decks }
+        $all | Add-Member ScriptMethod Open { param($path, $readonly, $untitled)
+          if ($untitled) { $global:decks++ }   # otherwise PowerPoint hands out the deck the user has open
+          $deck = [pscustomobject]@{}
+          $deck | Add-Member ScriptMethod SaveAs { param($folder)
+            if ($global:broken) { throw 'no space left' }; Set-Content "$folder\\Slide1.PNG" x }
+          $deck | Add-Member ScriptMethod Close { if ($global:broken) { throw 'busy' }; $global:decks-- }
+          $deck }
+        $all }
+      $pp }; """
+    run = preview._powershell
+    monkeypatch.setattr(preview, "has_powerpoint", lambda: True)
+    # nothing open; the start screen without a deck; the previewed deck itself is open; then PowerPoint fails
+    cases = [("$false", 0, True), ("$true", 0, False), ("$true", 1, False)]
+    for case, (running, decks, quits) in enumerate(cases + cases):
+        broken = case >= len(cases)
+        out, quit_file, left = tmp_path / f"out{case}", tmp_path / f"quit{case}", tmp_path / f"left{case}"
+        out.mkdir()
+        monkeypatch.setattr(preview, "_powershell", lambda script: run(
+            f"$global:running = {running}; $global:decks = {decks}; $global:broken = ${broken}; "
+            + fake.replace("QUIT", str(quit_file)) + script.replace("if ($failed)", f"Set-Content '{left}' $global:decks; if ($failed)")))
+        if broken:
+            with pytest.raises(preview.RenderError, match="no space left"):
+                preview.via_powerpoint(tmp_path / "x.pptx", out)
+        else:
+            assert preview.via_powerpoint(tmp_path / "x.pptx", out)
+            assert (out / "slide-001.png").exists()
+        assert quit_file.exists() == quits
+        assert int(left.read_text()) == decks + broken
+
+
 def test_powershell_output_is_utf8():
     import sys
 

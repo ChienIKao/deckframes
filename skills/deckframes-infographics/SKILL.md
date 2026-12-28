@@ -116,7 +116,7 @@ SVG path. Pick icons that carry meaning (clock = waiting time, database = data) 
 | `chart` | — | — | body is a Markdown table: first column = categories, other columns = series | type, then title |
 | `diagram` | `A -> B` edge, or a node | node caption (node lines only) | free lines `group Label: a, b` | `focus=A,B`, `dir=tb` |
 | `lanes` | year (`2021`) | item name | `lane: …`, `note: …` | year range `2017-2026`, `ticks=…`, `focus=…` |
-| `flowmap` | node | small caption | `at: col,row`, `db` (cylinder); `panel:` lines open a stage; `A -> B` / `A ~> B` edges | — |
+| `flowmap` | node | small caption | `at: col,row`, `db` (cylinder); `panel:` lines open a stage; `group:` boxes; `A -> B` / `A ~> B` edges; `legend:` | — |
 | `mapping` | `Problem -> Solution` | — | `icon:` (disc on the arrow, themes with `legend`) | `neutral` (palette colours instead of red/green), `left=問題 right=解法` (legend labels) |
 | `stack` / `pyramid` / `funnel` | level name | description | — | — |
 | `matrix` | quadrant title (TL, TR, BL, BR) | description | — | `x=label y=label` |
@@ -221,12 +221,22 @@ Map: Features
 - …
 ~~~
 
-- `panel: title | tag: Offline | row: 1 | tone: 1` opens a stage. Panels with the same `row` sit side by
-  side; rows stack top → bottom. `tone` is the palette colour. Nodes run left → right.
+- `panel: title | tag: Offline | row: 1 | tone: 1` opens a stage. Panels with the same `row` sit side by side;
+  rows stack top → bottom. `tone` is the palette colour. Nodes run left → right.
+- `x: left-right` places a panel at a share (0–100) of the chart width, and `row: 1-2` lets it cover two rows.
+  Three offline stages too tight for one row fit like this, with the online stage in full width on row 3:
+  `row: 1 | x: 0-72`, `row: 2 | x: 0-72` and, beside both, `row: 1-2 | x: 74-100 | dir: tb`. `dir: tb` runs the
+  nodes downwards in the full chart; the corner copy stays left → right.
 - `- node | caption | at: col,row | db`: `at` defaults to the next column on row 1; fractions work
   (`at: 3,1.5` centres a node between two rows). `db` draws a cylinder for data and saved models.
-- `A -> B` is a solid arrow, `A ~> B` a dashed one (an offline product used online). Put rows that feed
-  others on top: cross-row edges leave at the bottom and enter at the top.
+- `group: title | A, B` draws a box around nodes of the current panel. Edges and `Map:` lines take its title
+  like a node name, so `Plan -> Tools` replaces one edge per tool. Leave the cell above a group free.
+- `A -> B` is a solid arrow, `A ~> B` a dashed one (an offline product used online). Edges between stages run in
+  the gaps between the rows and beside the panels in between, so put stages that feed others on top. Edges inside
+  a stage go to a later column or straight down; in a `dir: tb` stage they also fork and join on the way down.
+- The build refuses a line that would run behind a node, across another stage or along an unrelated line, and names
+  the edge. Move a node with `at:` or a panel with `x:`.
+- `legend: data | offline product used online` explains solid and dashed arrows, to the right of the slide title.
 - `Map: Node` (several nodes of one stage: `Map: A, B`) fills the current node, keeps the steps before it
   in ink and greys out the rest. `Map: Stage title` shows the whole stage, for results or a recap.
 - One flowmap per deck; node names are unique. Reuse the same `Map:` lines in the results chapter.

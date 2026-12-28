@@ -56,11 +56,16 @@ def has_powerpoint() -> bool:
 def via_powerpoint(pptx: Path, out: Path) -> bool:
     if not has_powerpoint():
         return False
-    r = _powershell("try { $pp = New-Object -ComObject PowerPoint.Application; "
-                    f"$p = $pp.Presentations.Open({_ps_quote(pptx)}, $true, $false, $false); "
-                    f"$p.SaveAs({_ps_quote(out)}, 18); $p.Close(); $pp.Quit() }} "
-                    "catch { [Console]::Error.WriteLine($_.Exception.Message); "
-                    "if ($pp) { $pp.Quit() }; exit 1 }")
+    # PowerPoint runs as one process: open the deck as a copy and leave whatever the user has open alone
+    r = _powershell("$had = [bool](Get-Process POWERPNT -ErrorAction SilentlyContinue); "
+                    "try { $pp = New-Object -ComObject PowerPoint.Application -ErrorAction Stop; "
+                    f"$p = $pp.Presentations.Open({_ps_quote(pptx)}, $true, $true, $false); "
+                    f"$p.SaveAs({_ps_quote(out)}, 18) }} "
+                    "catch { [Console]::Error.WriteLine($_.Exception.Message); $failed = $true }; "
+                    "$ours = [int][bool]$p; if ($p) { try { $p.Close(); $ours = 0 } catch {} }; "
+                    "if ($pp -and -not $had) { try { "
+                    "if ($pp.Presentations.Count + $pp.ProtectedViewWindows.Count -le $ours) { $pp.Quit() } } catch {} }; "
+                    "if ($failed) { exit 1 }")
     pngs = [f for f in out.iterdir() if f.suffix.lower() == ".png"]  # PowerPoint names them per UI language
     for i, f in enumerate(sorted(pngs, key=lambda f: int(re.findall(r"(\d+)", f.stem)[-1])), 1):
         f.rename(out / f"slide-{i:03d}.png")

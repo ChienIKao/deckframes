@@ -856,15 +856,20 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         bottom = H - (0.75 if has_sources else 0.68)
         body_y = top + 1.05 + (0.4 if pg.subtitle else 0)
         gap = 0.45
-        title_w = w
+        title_w, legend = w, 0.0
         if pg.locate:
             title_w = w - self.map_width(pg.locate) - 0.3
             body_y = top + MAP_H + 0.2
         elif visuals and visuals[0].kind == "component" and visuals[0].data["type"] == "flowmap":
-            body_y, bottom = top + 0.75, H - 0.6  # the full chart takes the whole slide
+            # the full chart takes the whole slide; a legend stands above its right end, beside the title
+            legend = self.legend_width(visuals[0].data["legend"])
+            title_w = w - legend
+            two_lines = self.measure(self.full_title(pg), TITLE_MIN, "heading") > title_w
+            body_y, bottom = top + (0.75 if two_lines else 0.65) + (0.4 if pg.subtitle else 0), H - 0.52
         single = visuals[0] if len(visuals) == 1 and visuals[0].kind == "image" else None
         info = self.img_info(single.data) if single else None
-        out = {"mode": "", "title_w": title_w, "text": (x, body_y, w, bottom - body_y), "visual": None, "callouts": []}
+        out = {"mode": "", "title_w": title_w, "text": (x, body_y, w, bottom - body_y), "visual": None, "callouts": [],
+               "beside": title_w < w}
 
         def stack_callouts(cx, cw, y_end):
             hs = [self.callout_height(c.data, cw) for c in callouts]
@@ -931,7 +936,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
             th = estimate_height_pt(paras, (self.sizes["body_max"] - 4) * 1.08, E(w)) / 72 + 0.01  # + rounding slack
             th = min(th, 0.4 * (vb - body_y))
             ty = body_y - 0.25
-            vy = ty + th + 0.05
+            vy = ty + th + (0.4 if legend else 0.05)
             out.update(mode="below", text=(x, ty, w, th), visual=(x - bleed, vy, w + 2 * bleed, vb - vy))
             return out
 
@@ -977,6 +982,7 @@ class Canvas(StyleMixin, ChromeMixin, DiagramMixin, FlowmapMixin):
         title, size = self.full_title(pg), self.sizes["title"]
         if pg.locate:
             self.draw_map(s, pg.locate, top)
+        if lay.get("beside"):    # a locator or a legend in the title row
             while size > TITLE_MIN and self.measure(title, size, "heading") > lay["title_w"]:
                 size -= 1
         out = [self.text(s, lay.get("title_x", PAD), top, lay["title_w"], 0.7, title, size, bold=True,
