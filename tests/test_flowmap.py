@@ -279,6 +279,44 @@ def test_line_from_below_arrives_at_the_bottom(tmp_path):
     assert abs(down[0] - up[0]) > Inches(0.1)
 
 
+TITLED = """#### O
+
+```flowmap
+panel: Top
+- A
+- B
+- C
+- D
+panel: {title} | row: 2
+- E
+- F
+- G
+- H
+B ~> F
+```
+
+"""
+
+
+def test_line_keeps_beside_a_title(tmp_path):
+    slide = build(tmp_path, "", TITLED.format(title="A stage with a title over E and a part of F"))[0]
+    title = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text.startswith("A stage with"))
+    words = title.left + Inches(sum(0.5 if ch.isascii() else 1 for ch in title.text_frame.text) * 15 / 72)
+    f = box(nodes(slide)["F"])
+    arrow, = [ln for ln in lines(slide) if ln[4]]
+    assert f[0] < words < f[2] and arrow[0] == arrow[2] and words < arrow[2] < f[2]
+
+
+def test_line_passes_behind_a_title_that_leaves_no_room(tmp_path):
+    slide = build(tmp_path, "", TITLED.format(title="A stage with a title so long that it reaches over E and F and G and H"))[0]
+    shapes = list(slide.shapes)
+    title = next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text.startswith("A stage with"))
+    line = next(sh for sh in shapes if isinstance(sh, Connector) and "tailEnd" in sh._element.xml)
+    patch, = [sh for sh in shapes[shapes.index(line):shapes.index(title)] if not isinstance(sh, Connector)
+              and sh.left < line.begin_x < sh.left + sh.width and sh.top == title.top]
+    assert shapes.index(line) < shapes.index(patch) < shapes.index(title)
+
+
 def test_locator_draws_the_way_here_above_the_greyed_out_lines(tmp_path):
     slide = build(tmp_path, "#### C\n\nMap: Clean\n\n- a\n")[1]
     data = box(nodes(slide)["Data"])

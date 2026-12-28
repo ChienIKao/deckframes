@@ -77,9 +77,10 @@ class FlowmapMixin:
             gaps = [GAP_Y + 0.11 * (lines.crowd.get(r, 1) - 1) for r in range(len(rows) - 1)]
         for p, st in zip(panels, stages):
             self.panel_frame(s, p, *st["box"], 15)
-            self.group_frames(s, p, boxes, 13)
+            self.group_frames(s, p, boxes, 1.25)
         self.flow_edges(s, runs, 1.75)
-        for p in panels:
+        for p, st in zip(panels, stages):
+            self.draw_titles(s, st["texts"], lines.over)
             for n in p["nodes"]:
                 self.flow_node(s, n, boxes[n["title"]], p, "done", 14, caption=True)
         self.flow_legend(s, d["legend"], x + w, y)
@@ -104,7 +105,8 @@ class FlowmapMixin:
         for p, at, (px, pw), head in zip(panels, ats, slots, heads):
             top, low = edges[p["rows"][0]][0], edges[p["rows"][1]][1]
             boxes.update(self.node_cells(p, at, px, top + head, pw, low - top - head - FOOT, head=HEAD))
-            stages.append(self.stage(p, (px, top, pw, low - top)))
+            box = px, top, pw, low - top
+            stages.append(self.stage(p, box, self.titles(p, box, 15, boxes, 13)))
         return boxes, stages, edges
 
     def slots(self, panels, ats, x, w):
@@ -138,9 +140,35 @@ class FlowmapMixin:
         return len(cols) > len(set(cols)) or bool(cols) and self.span(at)[1] == 1
 
     @staticmethod
-    def stage(panel, box):
-        return {"title": panel["title"], "box": box, "rows": panel["rows"], "nodes": [n["title"] for n in panel["nodes"]],
-                "groups": {g["title"]: g["nodes"] for g in panel["groups"]}}
+    def stage(panel, box, texts):
+        return {"title": panel["title"], "box": box, "rows": panel["rows"], "texts": texts,
+                "nodes": [n["title"] for n in panel["nodes"]], "groups": {g["title"]: g["nodes"] for g in panel["groups"]}}
+
+    def titles(self, panel, box, size, boxes=None, small=0):
+        """Title and tag of a panel and the titles of its groups: `area` is the line they stand in, `box` fits them."""
+        base, (x, y, w, _), m, h = self.pal(panel["tone"]), box, size / 150, size / 72 * 1.5
+        out = [{"text": panel["title"], "size": size, "color": self.title_ink, "font": "body", "align": PP_ALIGN.LEFT},
+               {"text": panel["tag"], "size": size, "color": base, "font": "heading", "align": PP_ALIGN.RIGHT}]
+        for t in out:
+            t.update(area=(x + m, y + 0.03, w - 2 * m, h), fill=mix(base, self.ground, 0.9))
+        for g in panel["groups"] if boxes else ():
+            gx, gy, gw, _ = boxes[g["title"]]
+            out.append({"text": g["title"], "size": small, "color": self.title_ink, "font": "body", "align": PP_ALIGN.CENTER,
+                        "area": (gx, gy + 0.02, gw, HEAD), "fill": mix(base, self.ground, 0.75)})
+        for t in out:
+            (ax, ay, aw, ah), tw = t["area"], self.measure(t["text"], t["size"], t["font"])
+            left = {PP_ALIGN.LEFT: 0, PP_ALIGN.CENTER: 0.5, PP_ALIGN.RIGHT: 1}[t["align"]] * (aw - tw)
+            t["box"] = ax + left, ay, tw, ah
+        return [t for t in out if t["text"]]
+
+    def draw_titles(self, s, titles, over=()):
+        """`over`: titles with a line across them; the line passes behind their words."""
+        for t in titles:
+            if t in over:
+                x, y, w, h = t["box"]
+                self.shape(s, MSO_SHAPE.RECTANGLE, x - 0.03, y, w + 0.06, h, fill=t["fill"], line=None)
+            self.text(s, *t["area"], t["text"], t["size"], bold=True, color=t["color"], align=t["align"],
+                      anchor=MSO_ANCHOR.MIDDLE, font=t["font"])
 
     def node_cells(self, panel, at, x, y, w, h, first=1.0, head=0.0):
         """Boxes of the nodes on their grid, and of the groups around them (`head`: their title line). `first` is the
@@ -164,17 +192,12 @@ class FlowmapMixin:
                                  max(b[1] + b[3] for b in ins) + py - top)
         return boxes
 
-    def group_frames(self, s, panel, boxes, size=0, faint=None):
-        """A box around the nodes of each group; `size` 0 leaves its title out."""
-        base = self.pal(panel["tone"])
+    def group_frames(self, s, panel, boxes, width, faint=None):
+        """A box around the nodes of each group."""
         for g in panel["groups"]:
-            x, y, w, h = boxes[g["title"]]
-            sp = self.shape(s, MSO_SHAPE.RECTANGLE, x, y, w, h, fill=mix(base, self.ground, 0.75),
-                            line=(faint or {}).get(g["title"], self.black), lw=1.25 if size else 0.75)
+            sp = self.shape(s, MSO_SHAPE.RECTANGLE, *boxes[g["title"]], fill=mix(self.pal(panel["tone"]), self.ground, 0.75),
+                            line=(faint or {}).get(g["title"], self.black), lw=width)
             sp.name = f"flowgroup:{g['title']}"
-            if size:
-                self.text(s, x, y + 0.02, w, HEAD, g["title"], size, bold=True, color=self.title_ink,
-                          align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
     def legend_width(self, labels):
         return sum(self.measure(t, 12) + 0.9 for t in labels)
@@ -194,13 +217,6 @@ class FlowmapMixin:
         sp = self.shape(s, MSO_SHAPE.RECTANGLE, x, y, w, h, fill=mix(base, self.ground, 0.9), line=base,
                         lw=1.0 + size / 20)
         self.dash(sp, "dash")
-        m, th = size / 150, size / 72 * 1.5
-        self.text(s, x + m, y + 0.03, w - 2 * m, th, p["title"], size, bold=True, color=self.title_ink,
-                  anchor=MSO_ANCHOR.MIDDLE)
-        if p["tag"]:
-            tw = self.measure(p["tag"], size) + 0.2
-            self.text(s, x + w - tw - m, y + 0.03, tw, th, p["tag"], size, bold=True, color=base,
-                      align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE, font="heading")
 
     def flow_node(self, s, n, box, panel, state, size, caption=False):
         x, y, w, h = box
@@ -268,8 +284,10 @@ class FlowmapMixin:
         lit = done | current
         colors = {(e["from"], e["to"]): self.black if all(self.members(e[k]) & lit for k in ("from", "to")) else faint
                   for e in self.flowmap["edges"]}
-        self.group_frames(s, panel, boxes, faint={g["title"]: faint for g in panel["groups"] if not set(g["nodes"]) & lit})
-        lines = FlowLines(boxes, [self.stage(panel, (x, y, w, MAP_H))])
+        self.group_frames(s, panel, boxes, 0.75, {g["title"]: faint for g in panel["groups"] if not set(g["nodes"]) & lit})
+        titles = self.titles(panel, (x, y, w, MAP_H), 10)
+        self.draw_titles(s, titles)
+        lines = FlowLines(boxes, [self.stage(panel, (x, y, w, MAP_H), titles)])
         runs = self.flow_runs(lines, self.flowmap["edges"], colors)
         self.flow_edges(s, sorted(runs, key=lambda run: run[2][1] != faint), 1.0)   # greyed out ones below
         for n in panel["nodes"]:

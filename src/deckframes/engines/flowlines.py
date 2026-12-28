@@ -6,7 +6,7 @@ the stages in between, and in at the top, or at the bottom when it comes from be
 stage title is above it) and a node with another one in the way are entered at the left side.
 
 A drawing must not show a link that is not there: lines that join different nodes stay apart, and a line without a
-free way is refused.
+free way is refused. Lines keep clear of titles as long as there is another way.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from itertools import combinations
 NEAR = 0.004   # closer than this is the same place (inches)
 AIR = 0.06     # least distance between a line and the side of a stage it passes
 TRACK = 0.09   # between two lines side by side
+SPOTS = 0.15, 0.85   # where a line meets the top or bottom of a node, as shares of its width, when its port is no good
 
 
 @dataclass(frozen=True)
@@ -63,13 +64,14 @@ def through(p, q, box, air=-0.01):
 
 class FlowLines:
     """`boxes`: name → (x, y, w, h) of every node and group. `stages`: a dict per stage with its `title`, its `box`,
-    the first and last row it covers (`rows`), its `nodes` and its `groups` (title → node names). `rows`: (top,
-    bottom) of every row. A corner map has one stage and no rows."""
+    the first and last row it covers (`rows`), its `nodes`, its `groups` (title → node names) and its `texts`
+    (titles and tags, each with its `box`). `rows`: (top, bottom) of every row. A corner map has one stage and no rows."""
 
     def __init__(self, boxes, stages, rows=()):
         self.boxes, self.stages, self.rows = boxes, stages, rows
         self.home = {name: st for st in stages for name in [*st["nodes"], *st["groups"]]}
         self.crowd = {}     # row → lines that run one below the other in the gap below it
+        self.over = []      # titles and tags that a line runs through all the same
 
     def stretches(self, edges):
         """[(p, q, style, has an arrow head)] for `edges` = [(from, to, style)]. Edges to one node in one style end
@@ -92,19 +94,24 @@ class FlowLines:
             arrive = port(ln.end, ln.side, ln.end) if ln.side != "left" else None
             others = [(o, points) for o, points in routes if o.line != ln.line
                       and not (ln.way == o.way == "right" and joined(ln, o))]
-
-            def cost(points):
+            tips = [points[-1] for o, points in routes if o.line == ln.line]
+            best = None
+            for points in self.options(ln, leave, arrive):
                 shared = [(self.shared(points, theirs, TRACK * 0.9), joined(ln, o)) for o, theirs in others]
-                return (bool(self.trouble(ln, points)), sum(n for n, fine in shared if not fine),
-                        sum(n for n, fine in shared if fine))
-
-            routes.append((ln, min(self.options(ln, leave, arrive), key=cost)))
+                cost = (bool(self.trouble(ln, points)), sum(n for n, fine in shared if not fine), len(self.words(points)),
+                        sum(n for n, fine in shared if fine) + sum(tip != points[-1] for tip in tips))
+                if best is None or cost < best[0]:
+                    best = cost, points
+                if not any(cost):
+                    break
+            routes.append((ln, best[1]))
         level = self.settle(routes)
         routes = [(ln, corners([(x, level[y, ln.line] if isinstance(y, Gap) else y) for x, y in points]))
                   for ln, points in routes]
         for ln, points in routes:
             if trouble := self.trouble(ln, points):
                 raise ValueError(f"flowmap: the line {ln} would {trouble}")
+        self.over = [text for ln, points in routes for text in self.words(points)]
         for (one, points), (two, theirs) in combinations(routes, 2):
             if not joined(one, two) and self.shared(points, theirs, 0.02):
                 raise ValueError(f"flowmap: the lines {one} and {two} would run over each other; change the rows of "
@@ -175,10 +182,11 @@ class FlowLines:
         """Ways the line can go as lists of corner points, the plainest first; heights in the gaps are still open.
         `leave` and `arrive`: its x at the top or bottom of its nodes."""
         a, b, way = ln.start, ln.end, ln.way
-        (ax, ay, aw, ah), (bx, by, _, bh) = self.boxes[a], self.boxes[b]
+        (ax, ay, aw, ah), (bx, by, bw, bh) = self.boxes[a], self.boxes[b]
         sa, sb = self.home[a], self.home[b]
         if way == "below":
-            return [[(self.centre(b), ay + ah), (self.centre(b), by)]]
+            yield [(self.centre(b), ay + ah), (self.centre(b), by)]
+            return
         y1, y2 = ay + ah / 2, by + bh / 2
         if way == "right":
             if a in sa["groups"] and ay < y2 < ay + ah:   # a group is tall enough to be met straight on
@@ -186,23 +194,25 @@ class FlowLines:
             elif b in sb["groups"] and by < y1 < by + bh:
                 y2 = y1
             lane = (ax + aw + bx) / 2 if sa is sb else self.left_of(sb)
-            return [[(ax + aw, y1), (x, y1), (x, y2), (bx, y2)] for x in self.tracks(lane, ax + aw, bx)]
+            yield from ([(ax + aw, y1), (x, y1), (x, y2), (bx, y2)] for x in self.tracks(lane, ax + aw, bx))
+            return
         first = sa["rows"][0] - 1 if way == "top" else sa["rows"][1]
-        start = [(leave, ay if way == "top" else ay + ah)]
-        if any(o[0] < leave < o[0] + o[2] and (o[1] < ay if way == "top" else o[1] > ay) for o in self.others(a)):
-            leave = ax + aw * 1.0625
-            start = [(ax + aw, y1), (leave, y1)]
+        starts = [(x, [(x, ay if way == "top" else ay + ah)]) for x in (leave, *(ax + aw * v for v in SPOTS))
+                  if not any(o[0] < x < o[0] + o[2] and (o[1] < ay if way == "top" else o[1] > ay) for o in self.others(a))]
+        aside = ax + aw * 1.0625     # around what is in the way above or below
+        starts.append((aside, [(ax + aw, y1), (aside, y1)]))
         below, above = sb["rows"][0] > sa["rows"][1], sb["rows"][1] < sa["rows"][0]
         last = sb["rows"][0] - 1 if below else sb["rows"][1] if above else first
-        if ln.side == "left":
-            beside = [o[0] + o[2] for o in self.others(b) if o[0] + o[2] <= bx]
-            near = last in (sb["rows"][0] - 1, sb["rows"][1])
-            x2 = (max(beside) + bx) / 2 if beside and near else self.left_of(sb)
-            ends = [(x, [(x, y2), (bx, y2)]) for x in self.tracks(x2, 0, bx)]
-        else:
-            ends = [(arrive, [(arrive, by if ln.side == "top" else by + bh)])]
-        return [[*start, (leave, Gap(first)), (lane, Gap(first)), (lane, Gap(last)), (x, Gap(last)), *end]
-                for x, end in ends for lane in self.lanes(first, last, leave, x)]
+        beside = [o[0] + o[2] for o in self.others(b) if o[0] + o[2] <= bx]
+        near = last in (sb["rows"][0] - 1, sb["rows"][1])
+        x2 = (max(beside) + bx) / 2 if beside and near else self.left_of(sb)
+        ends = [(x, [(x, y2), (bx, y2)]) for x in self.tracks(x2, 0, bx)]
+        if ln.side != "left":
+            ends = [(x, [(x, by if ln.side == "top" else by + bh)]) for x in (arrive, *(bx + bw * v for v in SPOTS))] + ends
+        for x1, start in starts:
+            for x, end in ends:
+                for lane in self.lanes(first, last, x1, x):
+                    yield [*start, (x1, Gap(first)), (lane, Gap(first)), (lane, Gap(last)), (x, Gap(last)), *end]
 
     def left_of(self, st):
         """x of a line that reaches a stage from the left: midway to its neighbour, close by when there is none."""
@@ -281,6 +291,12 @@ class FlowLines:
             self.crowd[gap.row] = max(depth.values())
             out.update({(gap, i): top + (low - top) * n / (self.crowd[gap.row] + 1) for i, n in depth.items()})
         return out
+
+    def words(self, points):
+        """Titles and tags the line runs through."""
+        points = [(x, self.height(y)) for x, y in points]
+        return [text for st in self.stages for text in st["texts"]
+                if any(through(p, q, text["box"], 0.02) for p, q in zip(points, points[1:]))]
 
     def trouble(self, ln, points):
         """What the line would do wrong: run behind a node or across a stage it has nothing to do with."""
