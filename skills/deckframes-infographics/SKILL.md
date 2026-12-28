@@ -233,7 +233,7 @@ Map: Features
   like a node name, so `Plan -> Tools` replaces one edge per tool. Leave the cell above a group free.
 - `A -> B` is a solid arrow, `A ~> B` a dashed one (an offline product used online). Edges between stages run in
   the gaps between the rows and beside the panels in between, so put stages that feed others on top. Edges inside
-  a stage go to a later column or straight down.
+  a stage go to a later column or straight down; in a `dir: tb` stage they also fork and join on the way down.
 - The build refuses a line that would run behind a node, across another stage or along an unrelated line, and names
   the edge. Move a node with `at:` or a panel with `x:`.
 - `legend: data | offline product used online` explains solid and dashed arrows, to the right of the slide title.

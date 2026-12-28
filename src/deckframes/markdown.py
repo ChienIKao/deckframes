@@ -183,6 +183,10 @@ def parse_flowmap(body: str) -> dict:
                      if re.match(r"(tag|row|tone|at|x|dir)\s*[:：]", p))
         if re.match(r"panel\s*[:：]", line):
             rows = [int(v) for v in re.split(r"\s*[-–]\s*", attrs.get("row", "1"))]
+            if len(rows) > 2 or rows[0] > rows[-1]:
+                raise ValueError(f"flowmap: `row: {attrs['row']}` is not a row or a range of rows such as `1-2`")
+            if attrs.get("dir", "lr") not in ("lr", "tb"):
+                raise ValueError(f"flowmap: `dir: {attrs['dir']}` is not `lr` (left to right) or `tb` (top to bottom)")
             panels.append({"title": re.split(r"[:：]", parts[0], maxsplit=1)[1].strip(), "tag": attrs.get("tag", ""),
                            "rows": (rows[0], rows[-1]), "tone": int(attrs.get("tone", 1)) - 1, "nodes": [], "groups": [],
                            "x": [float(v) for v in re.split(r"\s*[-–]\s*", attrs["x"])] if "x" in attrs else None,
@@ -213,6 +217,8 @@ def parse_flowmap(body: str) -> dict:
     for p in panels:
         p["rows"] = (numbers.index(p["rows"][0]), numbers.index(p["rows"][1]))
         for g in p["groups"]:
+            if not g["nodes"]:
+                raise ValueError(f"flowmap: group {g['title']!r} names no nodes")
             for name in set(g["nodes"]) - {n["title"] for n in p["nodes"]}:
                 raise ValueError(f"flowmap: group {g['title']!r} names {name!r}, not a node of its panel")
     for r, number in enumerate(numbers):

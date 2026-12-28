@@ -122,6 +122,32 @@ def crossed(slide, areas):
             if min(x1, x2) < right - 20 and max(x1, x2) > left + 20 and min(y1, y2) < bottom - 20 and max(y1, y2) > top + 20}
 
 
+def seen(slide, near=4000):
+    """(from, to, is dashed) of the links a reader finds: from every arrow head back along all lines joined to it."""
+    boxes = {sh.name.split(":")[-1]: box(sh) for sh in slide.shapes if sh.name.startswith("flow")}
+    parts = [ln for ln in lines(slide) if ln[1] > min(b[1] for b in boxes.values()) - Inches(0.35)]    # not the legend
+
+    def on(x, y, ln):
+        return (min(ln[0], ln[2]) - near < x < max(ln[0], ln[2]) + near and min(ln[1], ln[3]) - near < y < max(ln[1], ln[3]) + near)
+
+    def at(x, y):
+        return {name for name, (left, top, right, bottom) in boxes.items()
+                if left - near < x < right + near and top - near < y < bottom + near
+                and min(abs(x - left), abs(x - right), abs(y - top), abs(y - bottom)) < near}
+
+    found = set()
+    for head in (ln for ln in parts if ln[4]):
+        joined, todo = [], [head]
+        while todo:
+            a = todo.pop()
+            joined.append(a)
+            todo += [b for b in parts if b[5] == head[5] and b not in joined + todo
+                     and (on(*a[:2], b) or on(*a[2:4], b) or on(*b[:2], a) or on(*b[2:4], a))]
+        starts = {name for ln in joined for name in at(*ln[:2]) | (set() if ln[4] else at(*ln[2:4]))}
+        found |= {(a, b, head[5]) for b in at(*head[2:4]) for a in starts - {b}}
+    return found
+
+
 def test_chart_runs_left_to_right_with_rows_stacked(tmp_path):
     chart = nodes(build(tmp_path, "")[0])
     assert chart["Data"].left < chart["Clean"].left < chart["Model"].left
@@ -259,6 +285,83 @@ def test_line_across_a_stage_is_refused(tmp_path):
         build(tmp_path, "", chart.replace("x: 14-40", "x: 0-40"))
 
 
+def test_line_does_not_pass_through_a_group_of_others(tmp_path):
+    with pytest.raises((ValueError, SystemExit), match="run behind 'Tools'"):
+        build(tmp_path, "", STACKED.replace("Types ~> Split", "Split -> Answer"))
+
+
+TWO_ROWS = "panel: Top\n- X\n- A\n- B\npanel: Low | row: 2\n- Y\n- C\n- D\n"
+READABLE = {
+    "stages with groups": STACKED.split("```flowmap\n")[1].split("```")[0],
+    "stage over two rows": TALL.split("```flowmap\n")[1].split("```")[0],
+    "all links of two pairs": "panel: P\n- A | at: 1,1\n- B | at: 1,2\n- C | at: 2,1\n- D | at: 2,2\nA -> C\nA -> D\nB -> C\nB -> D",
+    "straight across and crossed": TWO_ROWS + "A -> C\nB -> D\nX ~> D\nB ~> Y",
+    "crossed": TWO_ROWS + "A -> D\nB -> C",
+    "solid and dashed to one node": TWO_ROWS + "A -> D\nB ~> D\nX ~> C",
+    "back up": TWO_ROWS + "C ~> B\nB -> D\nD ~> X",
+    "past a node of the column": "panel: P\n- A | at: 1,1\n- B | at: 1,2\n- C | at: 2,1\n- D | at: 3,1\nA -> C\nC -> D\nB ~> D",
+    "around the node below": "panel: P\n- A | at: 1,1\n- B | at: 1,2\n- C | at: 2,1.5\npanel: Q | row: 2\n- E\n- F\nA -> E\nA ~> F",
+    "side by side": ("panel: Top\n- A\n- B\npanel: Left | row: 2\n- L\npanel: Right | row: 2\n- D | at: 1,1\n- E | at: 1,2\n"
+                     "A ~> D\nB ~> E"),
+    "wide group above a node": ("panel: Top | x: 0-65\n- A | at: 1,1\n- B | at: 3,1\n- C | at: 2,2\n- D | at: 4,1\ngroup: G | A, B\n"
+                                "panel: Low | row: 2\n- E\n- F\nG ~> F"),
+    "fork and join downwards": ("panel: One | x: 0-70\n- X\npanel: Two | row: 2 | x: 0-70\n- Y\npanel: Tall | row: 1-2 | x: 73-100 | dir: tb\n"
+                                "- Data | at: 1,1.5 | db\n- Clean | at: 2,1\n- Label | at: 2,2\n- Model | at: 3,1.5 | db\n"
+                                "Data -> Clean\nData -> Label\nClean -> Model\nLabel -> Model\nY ~> Data"),
+}
+
+
+@pytest.mark.parametrize("chart", READABLE.values(), ids=READABLE)
+def test_drawing_reads_as_the_links_of_the_chart(tmp_path, chart):
+    slide = build(tmp_path, "", f"#### O\n\n```flowmap\n{chart}\n```\n\n")[0]
+    assert seen(slide) == {(e["from"], e["to"], e["dashed"]) for e in parse_component("flowmap", "", chart)["edges"]}
+    assert crossed(slide, {name: box(sh) for name, sh in nodes(slide).items()}) == set()
+
+
+def test_corner_map_has_room_for_lines_that_fit_in_the_chart(tmp_path):
+    chart = "#### O\n\n```flowmap\npanel: P\n- A | at: 1,1\n- B | at: 1,2\n- C | at: 2,3\n- D | at: 2,4\nA -> C\nB -> D\n```\n\n"
+    for slide in build(tmp_path, "#### Step\n\nMap: P\n\n- a\n", chart):
+        assert seen(slide) == {("A", "C", False), ("B", "D", False)}
+
+
+def test_nodes_and_groups_stay_inside_their_stage(tmp_path):
+    chart = ("#### O\n\n```flowmap\npanel: One\n- A | at: 1,1\n- B | at: 1,2\npanel: Two | row: 2\n- C | at: 1,1\n- D | at: 1,2\n"
+             "panel: Three | row: 3 | tag: Online\n- Top | at: 1,1 | db\n- Low | at: 2,3 | db\n- E | at: 3,1 | db\n- F | at: 4,1 | db\n"
+             "group: First | Top\ngroup: Last | E, F\nTop -> E\n```\n\n")
+    whole, *maps = build(tmp_path, "#### S\n\nMap: Top\n\n- a\n\n#### T\n\nMap: Low\n\n- a\n", chart)
+    for slide in (whole, *maps):
+        left, top, right, bottom = frame(slide, "Three")
+        words = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == "Three")
+        for name in ("Top", "Low", "E", "F"):
+            b = box(nodes(slide)[name])
+            assert left < b[0] and words.top + words.height < b[1] + Inches(0.03) and b[2] < right and b[3] < bottom
+    groups = [box(sh) for sh in whole.shapes if sh.name.startswith("flowgroup:")]
+    top, bottom = frame(whole, "Three")[1::2]
+    assert len(groups) == 2 and all(top + Inches(0.3) < g[1] and g[3] < bottom for g in groups)    # below title and tag
+
+
+@pytest.mark.parametrize("title, text_bottom", [
+    ("Overview | System architecture", lambda sh: sh.top + Inches(0.27)),      # a subtitle at the top of its box
+    ("Overview of all the stages of the system and of the way they work together",
+     lambda sh: sh.top + sh.height / 2 + Inches(20 * 1.2 / 72))])               # two lines in the middle of theirs
+def test_chart_starts_below_the_title(tmp_path, title, text_bottom):
+    slide = build(tmp_path, "", STACKED.replace("Overview", title))[0]
+    last = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text.endswith(title.split(" | ")[-1]))
+    assert text_bottom(last) < frame(slide, "One")[1]
+
+
+def test_legend_stays_off_the_text_above_a_chart(tmp_path):
+    long = "This sentence runs across the whole width of the slide, so that nothing else has a place beside it. " * 2
+    src, out = tmp_path / "d.md", tmp_path / "d.pptx"
+    src.write_text(HEAD.replace("closing: false", "closing: false\nvisual_below: true") + STACKED.replace("```flowmap", f"{long}\n\n```flowmap"),
+                   encoding="utf-8")
+    main(["build", str(src), "-o", str(out)])
+    slide = list(Presentation(str(out)).slides)[2]
+    text = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text.startswith("This sentence"))
+    legend = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == "data")
+    assert text.top + text.height <= legend.top
+
+
 def test_every_link_of_two_pairs_may_share_a_stretch(tmp_path):
     slide = build(tmp_path, "", rows("A -> C", "A -> D", "B -> C", "B -> D"))[0]
     assert sum(ln[4] for ln in lines(slide)) == 2      # one arrow head per target
@@ -357,7 +460,8 @@ def test_unknown_or_mixed_nodes_are_rejected(tmp_path, line):
     "group: G | A", "panel: P\n- A\ngroup: G | A, B", "panel: P\n- A\ngroup: A | A",
     "panel: P | x: 10-40\n- A\npanel: Q\n- B", "panel: P | x: 10-40\n- A\npanel: Q | x: 30-60\n- B",
     "panel: P | x: 40\n- A", "panel: P | x: 60-120\n- A", "panel: P\npanel: Q\n- A", "panel: P\n- A | at: 0,1",
-    "panel: P | row: 1-2\n- A\npanel: Q | row: 2 | x: 50-100\n- B", "panel: P | x: 0-50\n- A\npanel: Q | x: 50-100\n- B"])
+    "panel: P | row: 1-2\n- A\npanel: Q | row: 2 | x: 50-100\n- B", "panel: P | x: 0-50\n- A\npanel: Q | x: 50-100\n- B",
+    "panel: P | row: 2-1\n- A", "panel: P | dir: td\n- A", "panel: P\n- A\ngroup: G | ,"])
 def test_bad_chart_lines_are_rejected(body):
     with pytest.raises(ValueError):
         parse_component("flowmap", "", body)

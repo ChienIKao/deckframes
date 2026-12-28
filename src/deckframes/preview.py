@@ -62,9 +62,9 @@ def via_powerpoint(pptx: Path, out: Path) -> bool:
                     f"$p = $pp.Presentations.Open({_ps_quote(pptx)}, $true, $true, $false); "
                     f"$p.SaveAs({_ps_quote(out)}, 18) }} "
                     "catch { [Console]::Error.WriteLine($_.Exception.Message); $failed = $true }; "
-                    "if ($p) { try { $p.Close() } catch {} }; "
-                    "if ($pp -and -not $had -and $pp.Presentations.Count + $pp.ProtectedViewWindows.Count -eq 0) "
-                    "{ try { $pp.Quit() } catch {} }; "
+                    "$ours = [int][bool]$p; if ($p) { try { $p.Close(); $ours = 0 } catch {} }; "
+                    "if ($pp -and -not $had) { try { "
+                    "if ($pp.Presentations.Count + $pp.ProtectedViewWindows.Count -le $ours) { $pp.Quit() } } catch {} }; "
                     "if ($failed) { exit 1 }")
     pngs = [f for f in out.iterdir() if f.suffix.lower() == ".png"]  # PowerPoint names them per UI language
     for i, f in enumerate(sorted(pngs, key=lambda f: int(re.findall(r"(\d+)", f.stem)[-1])), 1):

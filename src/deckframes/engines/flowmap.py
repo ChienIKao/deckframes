@@ -106,7 +106,7 @@ class FlowmapMixin:
             top, low = edges[p["rows"][0]][0], edges[p["rows"][1]][1]
             boxes.update(self.node_cells(p, at, px, top + head, pw, low - top - head - FOOT, head=HEAD))
             box = px, top, pw, low - top
-            stages.append(self.stage(p, box, self.titles(p, box, 15, boxes, 13)))
+            stages.append(self.stage(p, box, self.titles(p, box, 15, boxes, 13), p["dir"] == "tb"))
         return boxes, stages, edges
 
     def slots(self, panels, ats, x, w):
@@ -131,7 +131,7 @@ class FlowmapMixin:
             cols = [at[t][0] for t in g["nodes"]]
             if min(at[t][1] for t in g["nodes"]) < 2 and ((min(cols) - 0.95) * pitch < left
                                                           or (max(cols) - 0.05) * pitch > right):
-                return LABEL + HEAD
+                return LABEL + HEAD + 0.06
         return LABEL
 
     def stacked(self, panel, at):
@@ -140,8 +140,8 @@ class FlowmapMixin:
         return len(cols) > len(set(cols)) or bool(cols) and self.span(at)[1] == 1
 
     @staticmethod
-    def stage(panel, box, texts):
-        return {"title": panel["title"], "box": box, "rows": panel["rows"], "texts": texts,
+    def stage(panel, box, texts, down=False):
+        return {"title": panel["title"], "box": box, "rows": panel["rows"], "texts": texts, "down": down,
                 "nodes": [n["title"] for n in panel["nodes"]], "groups": {g["title"]: g["nodes"] for g in panel["groups"]}}
 
     def titles(self, panel, box, size, boxes=None, small=0):
@@ -180,8 +180,9 @@ class FlowmapMixin:
         bw, boxes = min(cw * 0.8, max(1.65, text + 0.2)), {}
         for n in panel["nodes"]:
             col, row = at[n["title"]]
-            alone = sum(c == col for c, _ in at.values()) == 1
-            room = min(ch * 1.3, h) if alone else ch   # nothing above or below: a cylinder may be taller than a row
+            mid, alone = row - first + 0.5, sum(c == col for c, _ in at.values()) == 1
+            # nothing above or below: a cylinder may be taller than a row, but not reach out of the grid
+            room = min(1.3, 2 * mid, 2 * (rows - mid)) * ch if alone else ch
             bh = min(room * 0.91, cw * 0.8, 0.64) if n["shape"] == "db" else min(ch * 0.88, cw * 0.72, 0.62)
             boxes[n["title"]] = (x + (col - 0.5) * cw - bw / 2, y + (row - first + 0.5) * ch - bh / 2, bw, bh)
         for g in panel["groups"]:
@@ -287,7 +288,7 @@ class FlowmapMixin:
         self.group_frames(s, panel, boxes, 0.75, {g["title"]: faint for g in panel["groups"] if not set(g["nodes"]) & lit})
         titles = self.titles(panel, (x, y, w, MAP_H), 10)
         self.draw_titles(s, titles)
-        lines = FlowLines(boxes, [self.stage(panel, (x, y, w, MAP_H), titles)])
+        lines = FlowLines(boxes, [self.stage(panel, (x, y, w, MAP_H), titles)], small=True)
         runs = self.flow_runs(lines, self.flowmap["edges"], colors)
         self.flow_edges(s, sorted(runs, key=lambda run: run[2][1] != faint), 1.0)   # greyed out ones below
         for n in panel["nodes"]:
