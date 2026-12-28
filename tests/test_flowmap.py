@@ -77,6 +77,11 @@ legend: data | offline product used online
 """
 
 
+# the third stage beside the first two, its nodes one below the other
+TALL = (STACKED.replace("row: 1\n- Counts", "row: 2 | x: 0-70\n- Counts").replace("row: 1\n- Texts", "row: 1 | x: 0-70\n- Texts")
+        .replace("row: 2 | x: 45-80", "row: 1-2 | x: 73-100 | dir: tb"))
+
+
 def build(tmp_path, body, chart=CHART):
     src, out = tmp_path / "d.md", tmp_path / "d.pptx"
     src.write_text(HEAD + chart + body, encoding="utf-8")
@@ -211,11 +216,76 @@ def test_node_right_below_another_gets_one_straight_arrow(tmp_path):
     assert abs(y1 - a[3]) < 20 and abs(y2 - b[1]) < 20 and a[0] < x1 < a[2]
 
 
-def test_legend_needs_a_free_place(tmp_path):
-    texts = [sh.text_frame.text for sh in build(tmp_path, "", STACKED)[0].shapes if sh.has_text_frame]
-    assert "offline product used online" in texts
-    with pytest.raises((ValueError, SystemExit)):
-        build(tmp_path, "", STACKED.replace(" | x: 45-80", ""))
+def test_legend_stands_beside_the_title(tmp_path):
+    slide = build(tmp_path, "", STACKED.replace("Overview", "Overview of all the stages of the system and of the way they work"))[0]
+    text = {sh.text_frame.text: box(sh) for sh in slide.shapes if sh.has_text_frame}
+    title = next(b for t, b in text.items() if t.endswith("the way they work"))
+    legend = [text["data"], text["offline product used online"]]
+    assert title[2] < legend[0][0] < legend[1][0]
+    assert all(b[3] < frame(slide, "One")[1] + Inches(0.05) for b in legend)
+
+
+def test_stage_over_two_rows_runs_downwards(tmp_path):
+    chart, step = build(tmp_path, "#### Step\n\nMap: Scenes\n\n- a\n", TALL)
+    one, two, three, four = (frame(chart, t) for t in ("One", "Two", "Three", "Four"))
+    assert abs(three[1] - one[1]) < 20 and abs(three[3] - two[3]) < 20 and three[0] > max(one[2], two[2])
+    assert abs(four[0] - one[0]) < 20 and abs(four[2] - three[2]) < 20 and four[1] > two[3]      # nothing left open
+    errors, scenes = nodes(chart)["Errors"], nodes(chart)["Scenes"]
+    assert abs(errors.left - scenes.left) < 20 and errors.top + errors.height < scenes.top
+    assert crossed(chart, {name: box(sh) for name, sh in nodes(chart).items()}) == set()
+    small = nodes(step)
+    assert small["Errors"].top == small["Scenes"].top and small["Errors"].left < small["Scenes"].left
+
+
+def rows(*links, top="- A | at: 1,1\n- B | at: 1,2\n- C | at: 2,1\n- D | at: 2,2", low="- E\n- F\n- G"):
+    return f"#### O\n\n```flowmap\npanel: Top\n{top}\npanel: Low | row: 2\n{low}\n" + "\n".join(links) + "\n```\n\n"
+
+
+@pytest.mark.parametrize("links, message", [
+    (["E -> G"], "run behind 'F'"),                     # straight through the node in between
+    (["C -> A"], "run behind"),                          # backwards: the arrow would be hidden
+    (["A -> D", "B -> C"], "run over each other")])     # reads as if A led to C and B to D as well
+def test_line_that_would_mislead_is_refused(tmp_path, links, message):
+    with pytest.raises((ValueError, SystemExit), match=message):
+        build(tmp_path, "", rows(*links))
+
+
+def test_line_across_a_stage_is_refused(tmp_path):
+    chart = ("#### O\n\n```flowmap\npanel: P | x: 10-40\n- A\npanel: Tall | row: 1-2 | x: 45-100\n- B\n"
+             "panel: Q | row: 2 | x: 14-40\n- C\npanel: R | row: 3\n- D\nB -> A\n```\n\n")
+    slide = build(tmp_path, "", chart)[0]
+    assert crossed(slide, {"Q": frame(slide, "Q")}) == set()
+    with pytest.raises((ValueError, SystemExit), match="cross 'Q'"):
+        build(tmp_path, "", chart.replace("x: 14-40", "x: 0-40"))
+
+
+def test_every_link_of_two_pairs_may_share_a_stretch(tmp_path):
+    slide = build(tmp_path, "", rows("A -> C", "A -> D", "B -> C", "B -> D"))[0]
+    assert sum(ln[4] for ln in lines(slide)) == 2      # one arrow head per target
+
+
+def test_lines_to_two_nodes_of_a_column_stay_apart(tmp_path):
+    slide = build(tmp_path, "", rows("B ~> E", "D ~> F", low="- E | at: 1,1\n- F | at: 1,2"))[0]
+    drops = sorted(ln[0] for ln in lines(slide) if ln[0] == ln[2] and max(ln[1], ln[3]) > frame(slide, "Low")[1])
+    assert len(drops) == 2 and drops[1] - drops[0] > Inches(0.07)
+
+
+def test_line_from_below_arrives_at_the_bottom(tmp_path):
+    slide = build(tmp_path, "", rows("F ~> D", "D -> G"))[0]
+    d, f = box(nodes(slide)["D"]), box(nodes(slide)["F"])
+    up, = [ln for ln in lines(slide) if ln[4] and ln[3] < ln[1]]
+    assert abs(up[3] - d[3]) < 20 and d[0] < up[2] < d[2] and up[1] < f[1]
+    down, = [ln for ln in lines(slide) if ln[0] == ln[2] and abs(ln[1] - d[3]) < 20]      # leaves beside the arrow
+    assert abs(down[0] - up[0]) > Inches(0.1)
+
+
+def test_locator_draws_the_way_here_above_the_greyed_out_lines(tmp_path):
+    slide = build(tmp_path, "#### C\n\nMap: Clean\n\n- a\n")[1]
+    data = box(nodes(slide)["Data"])
+    first = [sh for sh in slide.shapes if isinstance(sh, Connector) and abs(sh.begin_x - data[2]) < 20]
+    lit = [sh for sh in slide.shapes if isinstance(sh, Connector) and "tailEnd" in sh._element.xml
+           and abs(sh.end_x - nodes(slide)["Clean"].left) < 20 and sh.end_y < (data[1] + data[3]) / 2]
+    assert len(first) == 2 and first[-1].line.color.rgb == lit[0].line.color.rgb != first[0].line.color.rgb
 
 
 def test_locator_nodes_are_centred_whatever_row_they_use(tmp_path):
@@ -248,7 +318,8 @@ def test_unknown_or_mixed_nodes_are_rejected(tmp_path, line):
     "- A", "panel: P\n- A\n- A", "panel: P\n- A\nA -> B", "panel: P\n- A\nwhat",
     "group: G | A", "panel: P\n- A\ngroup: G | A, B", "panel: P\n- A\ngroup: A | A",
     "panel: P | x: 10-40\n- A\npanel: Q\n- B", "panel: P | x: 10-40\n- A\npanel: Q | x: 30-60\n- B",
-    "panel: P | x: 40\n- A", "panel: P | x: 60-120\n- A"])
+    "panel: P | x: 40\n- A", "panel: P | x: 60-120\n- A", "panel: P\npanel: Q\n- A", "panel: P\n- A | at: 0,1",
+    "panel: P | row: 1-2\n- A\npanel: Q | row: 2 | x: 50-100\n- B", "panel: P | x: 0-50\n- A\npanel: Q | x: 50-100\n- B"])
 def test_bad_chart_lines_are_rejected(body):
     with pytest.raises(ValueError):
         parse_component("flowmap", "", body)

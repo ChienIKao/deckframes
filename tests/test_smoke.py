@@ -532,7 +532,7 @@ def test_preview_reports_renderer_failure(tmp_path, monkeypatch):
     assert "powerpoint: PowerPoint could not open the file." in str(e.value)
 
 
-def test_preview_quits_powerpoint_only_when_no_other_deck_is_open(tmp_path, monkeypatch):
+def test_preview_leaves_powerpoint_as_the_user_had_it(tmp_path, monkeypatch):
     import sys
 
     import pytest
@@ -541,13 +541,14 @@ def test_preview_quits_powerpoint_only_when_no_other_deck_is_open(tmp_path, monk
 
     if sys.platform != "win32":
         pytest.skip("PowerPoint is Windows-only")
-    fake = """function New-Object($ComObject) {
+    fake = """function Get-Process { if ($global:running) { 'POWERPNT' } }
+    function New-Object {
       $pp = [pscustomobject]@{ ProtectedViewWindows = @() }
       $pp | Add-Member ScriptMethod Quit { Set-Content 'QUIT' x }
       $pp | Add-Member ScriptProperty Presentations {
         $all = [pscustomobject]@{ Count = $global:decks }
-        $all | Add-Member ScriptMethod Open {
-          $global:decks++
+        $all | Add-Member ScriptMethod Open { param($path, $readonly, $untitled)
+          if ($untitled) { $global:decks++ }   # otherwise PowerPoint hands out the deck the user has open
           $deck = [pscustomobject]@{}
           $deck | Add-Member ScriptMethod SaveAs { param($folder) Set-Content "$folder\\Slide1.PNG" x }
           $deck | Add-Member ScriptMethod Close { $global:decks-- }
@@ -556,14 +557,17 @@ def test_preview_quits_powerpoint_only_when_no_other_deck_is_open(tmp_path, monk
       $pp }; """
     run = preview._powershell
     monkeypatch.setattr(preview, "has_powerpoint", lambda: True)
-    for decks in (0, 1):
-        out, quit_file = tmp_path / f"out{decks}", tmp_path / f"quit{decks}"
+    # nothing open; the start screen without a deck; the previewed deck itself is open
+    for case, (running, decks, quits) in enumerate([("$false", 0, True), ("$true", 0, False), ("$true", 1, False)]):
+        out, quit_file, left = tmp_path / f"out{case}", tmp_path / f"quit{case}", tmp_path / f"left{case}"
         out.mkdir()
         monkeypatch.setattr(preview, "_powershell", lambda script: run(
-            f"$global:decks = {decks}; " + fake.replace("QUIT", str(quit_file)) + script))
+            f"$global:running = {running}; $global:decks = {decks}; " + fake.replace("QUIT", str(quit_file)) + script
+            + f"; Set-Content '{left}' $global:decks"))
         assert preview.via_powerpoint(tmp_path / "x.pptx", out)
         assert (out / "slide-001.png").exists()
-        assert quit_file.exists() == (decks == 0)
+        assert quit_file.exists() == quits
+        assert int(left.read_text()) == decks
 
 
 def test_powershell_output_is_utf8():

@@ -173,25 +173,32 @@ def parse_step(args: str) -> dict:
 
 
 def parse_flowmap(body: str) -> dict:
-    """`panel: title | tag: x | row: 1 | tone: 1 | x: 40-80` lines, their `- node | caption | at: col,row | db` items
-    and `group: title | A, B` boxes, then `A -> B` (solid) and `A ~> B` (dashed) edges and `legend: solid | dashed`."""
+    """`panel: title | tag: x | row: 1 | tone: 1 | x: 0-70 | dir: tb` lines, their `- node | caption | at: col,row | db`
+    items and `group: title | A, B` boxes, then `A -> B` (solid) and `A ~> B` (dashed) edges and
+    `legend: solid | dashed`. `row: 1-2` covers two rows."""
     panels, edges, legend = [], [], []
     for line in filter(None, (ln.strip() for ln in body.split("\n"))):
         parts = [p.strip() for p in line.split(" | ")]
-        attrs = dict(re.split(r"\s*[:：]\s*", p, maxsplit=1) for p in parts[1:] if re.match(r"(tag|row|tone|at|x)\s*[:：]", p))
+        attrs = dict(re.split(r"\s*[:：]\s*", p, maxsplit=1) for p in parts[1:]
+                     if re.match(r"(tag|row|tone|at|x|dir)\s*[:：]", p))
         if re.match(r"panel\s*[:：]", line):
+            rows = [int(v) for v in re.split(r"\s*[-–]\s*", attrs.get("row", "1"))]
             panels.append({"title": re.split(r"[:：]", parts[0], maxsplit=1)[1].strip(), "tag": attrs.get("tag", ""),
-                           "row": int(attrs.get("row", 1)), "tone": int(attrs.get("tone", 1)) - 1, "nodes": [], "groups": [],
-                           "x": [float(v) for v in re.split(r"\s*[-–]\s*", attrs["x"])] if "x" in attrs else None})
-        elif (m := re.match(r"group\s*[:：]\s*(.+?) \| (.+)$", line)) and panels:
-            panels[-1]["groups"].append({"title": m[1], "nodes": re.split(r"\s*[,，、]\s*", m[2])})
-        elif m := re.match(r"legend\s*[:：]\s*(.+)$", line):
-            legend = [v.strip() for v in m[1].split(" | ", 1)]
+                           "rows": (rows[0], rows[-1]), "tone": int(attrs.get("tone", 1)) - 1, "nodes": [], "groups": [],
+                           "x": [float(v) for v in re.split(r"\s*[-–]\s*", attrs["x"])] if "x" in attrs else None,
+                           "dir": attrs.get("dir", "lr")})
+        elif re.match(r"group\s*[:：]", line) and panels and len(parts) == 2:
+            panels[-1]["groups"].append({"title": re.split(r"[:：]", parts[0], maxsplit=1)[1].strip(),
+                                         "nodes": [n for n in re.split(r"\s*[,，、]\s*", parts[1]) if n]})
+        elif re.match(r"legend\s*[:：]", line):
+            legend = [v.strip() for v in re.split(r"[:：]", line, maxsplit=1)[1].split(" | ", 1)]
         elif line.startswith("- "):
             if not panels:
                 raise ValueError("flowmap: a `panel:` line must come before the first node")
             free = [p for p in parts[1:] if p != "db" and not re.match(r"(at)\s*[:：]", p)]
             at = [float(v) for v in attrs.get("at", str(len(panels[-1]["nodes"]) + 1)).split(",")]
+            if min(at) < 1:
+                raise ValueError(f"flowmap: {parts[0][2:].strip()!r}: columns and rows of `at:` start at 1")
             panels[-1]["nodes"].append({"title": parts[0][2:].strip(), "desc": free[0] if free else "",
                                         "at": (at[0], at[1] if len(at) > 1 else 1.0),
                                         "shape": "db" if "db" in parts[1:] else "box"})
@@ -200,15 +207,22 @@ def parse_flowmap(body: str) -> dict:
             if not m:
                 raise ValueError(f"flowmap: cannot read line {line!r}")
             edges.append({"from": m[1], "to": m[3], "dashed": m[2] == "~>"})
+    if not panels or not all(p["nodes"] for p in panels):
+        raise ValueError("flowmap: every `panel:` needs at least one `- node` line")
+    numbers = sorted({r for p in panels for r in range(p["rows"][0], p["rows"][1] + 1)})
     for p in panels:
+        p["rows"] = (numbers.index(p["rows"][0]), numbers.index(p["rows"][1]))
         for g in p["groups"]:
             for name in set(g["nodes"]) - {n["title"] for n in p["nodes"]}:
                 raise ValueError(f"flowmap: group {g['title']!r} names {name!r}, not a node of its panel")
-    for row in {p["row"] for p in panels}:
-        spans = [p["x"] for p in panels if p["row"] == row]
-        marks = [0.0, *(v for x in spans for v in x or ()), 100.0]
-        if any(spans) and (marks != sorted(marks) or any(len(x or ()) != 2 or x[0] == x[1] for x in spans)):
-            raise ValueError(f"flowmap: row {row}: give `x: left-right` (0-100) to every panel, left to right, or to none")
+    for r, number in enumerate(numbers):
+        mates = [p for p in panels if p["rows"][0] <= r <= p["rows"][1]]
+        if any(p["x"] or p["rows"][0] != p["rows"][1] for p in mates):
+            ranges = sorted(p["x"] or [] for p in mates)
+            marks = [-1.0, *(v for x in ranges for v in x), 101.0]
+            if any(len(x) != 2 for x in ranges) or any(b - a < 1 for a, b in zip(marks, marks[1:])):
+                raise ValueError(f"flowmap: row {number}: give every panel its own `x: left-right` (0-100), with space "
+                                 "between them; a panel over several rows needs one too")
     names = [n["title"] for p in panels for n in p["nodes"] + p["groups"]]
     for name in {n for n in names if names.count(n) > 1}:
         raise ValueError(f"flowmap: node {name!r} is defined twice")

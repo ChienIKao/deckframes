@@ -27,6 +27,8 @@ src/deckframes/
   engines/style.py  surfaces (brutal/glass/clay/…), backgrounds, textures, decorations
   engines/chrome.py cover / outline / divider / nav / callout / closing variants
   engines/diagrams.py diagram, lanes, mapping, stack, matrix, pyramid, funnel, cycle, progress
+  engines/flowmap.py staged pipeline chart and its corner locator (`Map:`)
+  engines/flowlines.py  where the lines of a flowmap run (plain geometry, no pptx)
   engines/template.py  placeholder renderer for user .pptx/.potx templates
   check.py          structural QA report (JSON-serialisable)
   lint.py           deck-level variety lint (`monotony:` build warnings)

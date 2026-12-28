@@ -9,15 +9,16 @@ from __future__ import annotations
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
+from .flowlines import FlowLines
 from .style import W, mix
 
 PAD = 0.55
 MAP_H = 1.2          # locator height
 MAP_MAX_W = 4.7
-TITLE_MIN = 20       # a title beside a locator shrinks to this size, then wraps
-GAP_X, GAP_Y = 0.16, 0.28  # between panels side by side, between rows
-LABEL, FOOT = 0.34, 0.1    # a panel's title line and bottom margin
-HEAD = 0.24          # a group's title line
+TITLE_MIN = 20       # a title beside a locator or a legend shrinks to this size, then wraps
+GAP_X, GAP_Y = 0.16, 0.27  # between panels side by side, between rows
+LABEL, FOOT = 0.32, 0.08   # a panel's title line and bottom margin
+HEAD = 0.23          # a group's title line
 
 
 class FlowmapMixin:
@@ -57,60 +58,107 @@ class FlowmapMixin:
         return seen
 
     @staticmethod
-    def span(panel):
-        return (max(n["at"][0] for n in panel["nodes"]), max(n["at"][1] for n in panel["nodes"]))
+    def places(panel, full=False):
+        """Grid position of every node. A `dir: tb` panel runs downwards in the full chart only."""
+        turn = full and panel["dir"] == "tb"
+        return {n["title"]: n["at"][::-1] if turn else n["at"] for n in panel["nodes"]}
+
+    @staticmethod
+    def span(at):
+        return max(col for col, _ in at.values()), max(row for _, row in at.values())
 
     # ------------------------------------------------------------------ full chart
     def comp_flowmap(self, s, d, x, y, w, h):
-        rows = [[p for p in d["panels"] if p["row"] == r] for r in sorted({p["row"] for p in d["panels"]})]
-        depth = [max(self.span(p)[1] for p in ps) for ps in rows]
-        # cylinders need more height than boxes: their text sits below the lid
-        share = [n * (1.3 if any(v["shape"] == "db" for p in ps for v in p["nodes"]) else 1) for n, ps in zip(depth, rows)]
-        unit = (h - GAP_Y * (len(rows) - 1) - (LABEL + FOOT) * len(rows)) / sum(share)
-        boxes, frames, yy = {}, [], y
-        for ps, n, k in zip(rows, depth, share):
-            ph = LABEL + unit * k + FOOT
-            slots = self.slots(ps, x, w)
-            for p, (px, pw) in zip(ps, slots):
-                self.panel_frame(s, p, px, yy, pw, ph, 15)
-                boxes.update(self.node_cells(p, px, yy + LABEL, pw, unit * k, n, head=HEAD))
-            frames.append((yy, yy + ph, [(px, px + pw) for px, pw in slots]))
-            yy += ph + GAP_Y
-        for p in d["panels"]:
+        panels, gaps = d["panels"], []
+        for _ in range(2):   # a gap with several lines in it gets wider in the second round
+            boxes, stages, rows = self.arrange(panels, x, y, w, h, gaps)
+            lines = FlowLines(boxes, stages, rows)
+            runs = self.flow_runs(lines, d["edges"])
+            gaps = [GAP_Y + 0.11 * (lines.crowd.get(r, 1) - 1) for r in range(len(rows) - 1)]
+        for p, st in zip(panels, stages):
+            self.panel_frame(s, p, *st["box"], 15)
             self.group_frames(s, p, boxes, 13)
-        self.flow_edges(s, d["edges"], boxes, 1.75, frames)
-        for p in d["panels"]:
+        self.flow_edges(s, runs, 1.75)
+        for p in panels:
             for n in p["nodes"]:
                 self.flow_node(s, n, boxes[n["title"]], p, "done", 14, caption=True)
-        if d["legend"]:
-            self.flow_legend(s, d["legend"], frames, x, w)
+        self.flow_legend(s, d["legend"], x + w, y)
 
-    def slots(self, panels, x, w):
-        """(left, width) of the panels in one row: their `x:` range, or a share of the width by columns."""
-        if panels[0]["x"]:
-            return [(x + w * p["x"][0] / 100, w * (p["x"][1] - p["x"][0]) / 100) for p in panels]
-        pitch = (w - GAP_X * (len(panels) - 1)) / sum(self.span(p)[0] for p in panels)
+    def arrange(self, panels, x, y, w, h, gaps):
+        """(boxes of all nodes and groups, stages, (top, bottom) of every row) for the full chart."""
+        ats = [self.places(p, full=True) for p in panels]
+        slots = self.slots(panels, ats, x, w)
+        heads = [self.head_line(p, at, pw) for p, at, (_, pw) in zip(panels, ats, slots)]
+        rows = []   # (height of its title line, height of its grid as a share)
+        for r in range(max(p["rows"][1] for p in panels) + 1):
+            own = [k for k, p in enumerate(panels) if p["rows"] == (r, r)]
+            share = max((self.span(ats[k])[1] * (1.3 if self.stacked(panels[k], ats[k]) else 1) for k in own), default=1)
+            rows.append((max((heads[k] for k in own), default=LABEL), share))
+        gaps = gaps or [GAP_Y] * (len(rows) - 1)
+        unit = (h - sum(gaps) - sum(head + FOOT for head, _ in rows)) / sum(share for _, share in rows)
+        edges = []
+        for (head, share), gap in zip(rows, [*gaps, 0]):
+            edges.append((y, y + head + unit * share + FOOT))
+            y = edges[-1][1] + gap
+        boxes, stages = {}, []
+        for p, at, (px, pw), head in zip(panels, ats, slots, heads):
+            top, low = edges[p["rows"][0]][0], edges[p["rows"][1]][1]
+            boxes.update(self.node_cells(p, at, px, top + head, pw, low - top - head - FOOT, head=HEAD))
+            stages.append(self.stage(p, (px, top, pw, low - top)))
+        return boxes, stages, edges
+
+    def slots(self, panels, ats, x, w):
+        """(left, width) of every panel: its `x:` range, or a share of the width by its columns."""
         out = []
-        for p in panels:
-            out.append((x, pitch * self.span(p)[0]))
-            x += out[-1][1] + GAP_X
+        for p, at in zip(panels, ats):
+            if p["x"]:
+                out.append((x + w * p["x"][0] / 100, w * (p["x"][1] - p["x"][0]) / 100))
+                continue
+            mates = [self.span(o)[0] for q, o in zip(panels, ats) if q["rows"] == p["rows"]]
+            before = sum(1 for q in panels[:len(out)] if q["rows"] == p["rows"])
+            pitch = (w - GAP_X * (len(mates) - 1)) / sum(mates)
+            out.append((x + sum(mates[:before]) * pitch + before * GAP_X, pitch * mates[before]))
         return out
 
+    def head_line(self, panel, at, w):
+        """Height above the nodes: the title line, and a line more when a group starts below the title or the tag."""
+        pitch = w / self.span(at)[0]
+        left = self.measure(panel["title"], 15) + 0.3
+        right = w - (self.measure(panel["tag"], 15) + 0.5 if panel["tag"] else 0)
+        for g in panel["groups"]:
+            cols = [at[t][0] for t in g["nodes"]]
+            if min(at[t][1] for t in g["nodes"]) < 2 and ((min(cols) - 0.95) * pitch < left
+                                                          or (max(cols) - 0.05) * pitch > right):
+                return LABEL + HEAD
+        return LABEL
+
+    def stacked(self, panel, at):
+        """Cylinders above one another, or in a panel of one row, need more height: their text sits below the lid."""
+        cols = [at[n["title"]][0] for n in panel["nodes"] if n["shape"] == "db"]
+        return len(cols) > len(set(cols)) or bool(cols) and self.span(at)[1] == 1
+
     @staticmethod
-    def node_cells(panel, x, y, w, h, depth, first=1.0, head=0.0):
-        """Boxes of the nodes on a grid of `depth` rows, and of the groups around them (`head`: their title line).
-        `first` is the row position at the top of the area."""
-        cols, _ = FlowmapMixin.span(panel)
-        cw, ch = w / cols, h / depth
-        bw, tall = cw * 0.8, {"box": min(ch * 0.86, cw * 0.72), "db": min(ch * 0.93, cw * 0.8)}
-        boxes = {}
+    def stage(panel, box):
+        return {"title": panel["title"], "box": box, "rows": panel["rows"], "nodes": [n["title"] for n in panel["nodes"]],
+                "groups": {g["title"]: g["nodes"] for g in panel["groups"]}}
+
+    def node_cells(self, panel, at, x, y, w, h, first=1.0, head=0.0):
+        """Boxes of the nodes on their grid, and of the groups around them (`head`: their title line). `first` is the
+        row position at the top of the area."""
+        cols, rows = self.span(at)
+        rows += 1 - first
+        cw, ch = w / cols, h / rows
+        text = max(max(self.measure(n["title"], 14), self.measure(n["desc"], 11)) for n in panel["nodes"])
+        bw, boxes = min(cw * 0.8, max(1.65, text + 0.2)), {}
         for n in panel["nodes"]:
-            bh = tall[n["shape"]]
-            boxes[n["title"]] = (x + (n["at"][0] - 0.5) * cw - bw / 2,
-                                 y + (n["at"][1] - first + 0.5) * ch - bh / 2, bw, bh)
+            col, row = at[n["title"]]
+            alone = sum(c == col for c, _ in at.values()) == 1
+            room = min(ch * 1.3, h) if alone else ch   # nothing above or below: a cylinder may be taller than a row
+            bh = min(room * 0.91, cw * 0.8, 0.64) if n["shape"] == "db" else min(ch * 0.88, cw * 0.72, 0.62)
+            boxes[n["title"]] = (x + (col - 0.5) * cw - bw / 2, y + (row - first + 0.5) * ch - bh / 2, bw, bh)
         for g in panel["groups"]:
             ins = [boxes[t] for t in g["nodes"]]
-            px, py = cw * 0.05, ch * 0.1
+            px, py = cw * 0.05, min(ch * 0.1, 0.06)
             left, top = min(b[0] for b in ins) - px, min(b[1] for b in ins) - py - head
             boxes[g["title"]] = (left, top, max(b[0] + b[2] for b in ins) + px - left,
                                  max(b[1] + b[3] for b in ins) + py - top)
@@ -128,18 +176,18 @@ class FlowmapMixin:
                 self.text(s, x, y + 0.02, w, HEAD, g["title"], size, bold=True, color=self.title_ink,
                           align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
-    def flow_legend(self, s, labels, frames, x, w):
-        """What solid and dashed arrows mean, in the widest space an `x:` panel leaves free in its row."""
-        free = [(right - left, left, (top + low) / 2) for top, low, panels in frames
-                for left, right in ((x, panels[0][0]), (panels[-1][1], x + w))]
-        room, left, cy = max(free)
-        if room < 1.5:
-            raise ValueError("flowmap: `legend:` needs a row with free space — give its panel an `x:` range")
+    def legend_width(self, labels):
+        return sum(self.measure(t, 12) + 0.9 for t in labels)
+
+    def flow_legend(self, s, labels, right, y):
+        """What solid and dashed arrows mean, at the right end of the slide's title row (`y`: top of the chart)."""
+        x, y = right - self.legend_width(labels), y - 0.24
         for k, label in enumerate(labels):
-            y = cy + (k - (len(labels) - 1) / 2) * 0.32
-            self.segment(s, left + 0.1, y, left + 0.65, y, self.edge_color(k == 1), 1.75, k == 1, True)
-            self.text(s, left + 0.78, y - 0.15, room - 0.8, 0.3, label, 13, color=self.card_muted,
-                      anchor=MSO_ANCHOR.MIDDLE)
+            x += self.measure(label, 12) + 0.9
+            left = x - self.measure(label, 12)
+            self.segment(s, left - 0.55, y, left - 0.05, y, self.edge_color(k == 1), 1.75, k == 1, True)
+            self.text(s, left - 0.1, y - 0.15, x - left + 0.1, 0.3, label, 12, color=self.card_muted,
+                      align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE)
 
     def panel_frame(self, s, p, x, y, w, h, size):
         base = self.pal(p["tone"])
@@ -166,14 +214,17 @@ class FlowmapMixin:
         sp.name = f"flowmap:{state}:{n['title']}"
         top = low = 0.0
         if db:  # the text stays between the lid and the rounded bottom
-            top = min(0.13, 0.22 * h)
+            top = min(0.12, 0.2 * h)
             low = top * 0.4
             sp.adjustments[0] = top / min(w, h)
-        while size > 7 and self.measure(n["title"], size) > w - 0.04 and not caption:
-            size -= 0.5
+        note = n["desc"] if caption else ""
+        small = 11
+        while size > 7 and (self.measure(n["title"], size) > w - 0.04 or note and self.measure(note, small) > w + 0.04
+                            or (size + (small if note else 0)) * 1.2 / 72 > h - top - low):
+            size, small = size - 0.5, max(small - 0.5, 7)
         lines = [{"text": n["title"], "size": size, "bold": True, "color": ink}]
-        if caption and n["desc"]:
-            lines.append({"text": n["desc"], "size": 11, "color": self.card_muted, "bold": False})
+        if note:
+            lines.append({"text": note, "size": small, "color": self.card_muted, "bold": False})
         self.text(s, x - 0.04, y + top, w + 0.08, h - top - low, lines, size, align=PP_ALIGN.CENTER,
                   anchor=MSO_ANCHOR.MIDDLE, line_spacing=0.9)
 
@@ -189,95 +240,21 @@ class FlowmapMixin:
         if dashed:
             self.dash(c, "dash")
 
-    @staticmethod
-    def falls(a, b, rows):
-        """(row of a, row of b) when the edge leaves at the bottom: b is in a lower row, or right below a."""
-        ra, rb = (next((k for k, r in enumerate(rows) if r[0] <= box[1] <= r[1]), 0) for box in (a, b))
-        below = b[1] >= a[1] + a[3] and abs(b[0] + b[2] / 2 - a[0] - a[2] / 2) < 0.01
-        return (ra, rb) if rb > ra or below else None
+    def flow_runs(self, lines, edges, colors=None):
+        return lines.stretches([(e["from"], e["to"], (e["dashed"], (colors or {}).get((e["from"], e["to"]),
+                                                                                      self.edge_color(e["dashed"]))))
+                                for e in edges if e["from"] in lines.boxes and e["to"] in lines.boxes])
 
-    def route(self, a, b, x1, rows, nodes):
-        """Corner points of an edge. Down: out at the bottom at `x1`, sideways between two rows and in at the top,
-        beside the panels of the rows in between. A node with another one below it is left on the right side; a
-        node below another one, or the first of its panel (whose title is above it), is entered on the left side.
-        Otherwise right side → left side."""
-        (ax, ay, aw, ah), (bx, by, bw, bh) = a, b
-        fall = self.falls(a, b, rows)
-        if fall and fall[0] == fall[1]:
-            return [(x1, ay + ah), (x1, by)]
-        if fall:
-            ra, rb = fall
-            x2, cy = bx + bw / 2, by + bh / 2
-            start, last = [(x1, ay + ah)], [(x2, by)]
-            if any(o[0] < x1 < o[0] + o[2] and ay + ah <= o[1] <= rows[ra][1] for o in nodes):
-                x1 = ax + aw * 1.0625
-                start = [(ax + aw, ay + ah / 2), (x1, ay + ah / 2)]
-            edge = next(left for left, right in rows[rb][2] if left <= x2 <= right)
-            if bx - edge < bw / 2:
-                x2 = (max([edge - 0.32] + [right for _, right in rows[rb][2] if right <= edge]) + edge) / 2
-                last = [(x2, cy), (bx, cy)]
-            elif any(o[0] < x2 < o[0] + o[2] and rows[rb][0] <= o[1] < by - o[3] for o in nodes):
-                x2 = bx - bw * 0.125
-                last = [(x2, cy), (bx, cy)]
-            between = [span for r in rows[ra + 1:rb] for span in r[2]]
-            beside = sorted((v for left, right in between for v in (left - 0.12, right + 0.12)), key=lambda v: abs(v - x2))
-            lane = next((v for v in (x1, x2, *beside) if not any(left < v < right for left, right in between)), x1)
-            first, final = ((rows[k][1] + rows[k + 1][0]) / 2 for k in (ra, rb - 1))
-            return [*start, (x1, first), (lane, first), (lane, final), (x2, final), *last]
-        y1, y2 = ay + ah / 2, by + bh / 2
-        if ay < y2 < ay + ah and bh <= ah:   # a group is tall enough to be met straight on
-            y1 = y2
-        elif by < y1 < by + bh:
-            y2 = y1
-        mid = (ax + aw + bx) / 2
-        return [(ax + aw, y1), (mid, y1), (mid, y2), (bx, y2)]
-
-    @staticmethod
-    def corners(points):
-        """The points without repeated ones and without those on a straight stretch."""
-        out = []
-        for p in points:
-            if out and max(abs(p[0] - out[-1][0]), abs(p[1] - out[-1][1])) < 0.004:
-                continue
-            if len(out) > 1 and any(max(abs(p[i] - o[i]) for o in out[-2:]) < 0.004 for i in (0, 1)):
-                out.pop()
-            out.append(p)
-        return out
-
-    def flow_edges(self, s, edges, boxes, width, rows=(), colors=None):
-        """Edges with the same target are drawn as one line with several feeders, so dashes never overlap: the
-        stretches on one level that touch become one."""
-        edges = [e for e in edges if e["from"] in boxes and e["to"] in boxes]
-        nodes = [boxes[n["title"]] for p in self.flowmap["panels"] for n in p["nodes"] if n["title"] in boxes]
-        parts = {}
-        for e in edges:
-            a, b = boxes[e["from"]], boxes[e["to"]]
-            down = sorted((boxes[o["to"]][0] + boxes[o["to"]][2] / 2, o["to"]) for o in edges
-                          if o["from"] == e["from"] and self.falls(a, boxes[o["to"]], rows))
-            port = [name for _, name in down].index(e["to"]) + 1 if self.falls(a, b, rows) else 0
-            pts = self.corners(self.route(a, b, a[0] + a[2] * port / (len(down) + 1), rows, nodes))
-            color = (colors or {}).get((e["from"], e["to"]), self.edge_color(e["dashed"]))
-            for k, (p, q) in enumerate(zip(pts, pts[1:])):
-                head, axis = k == len(pts) - 2, int(abs(p[0] - q[0]) < 0.004)
-                parts.setdefault((e["to"], e["dashed"], color, head, axis, round(p[1 - axis], 3)), []).append((p, q))
-        for (_, dashed, color, head, axis, _), same in parts.items():
-            runs = []
-            for lo, hi in sorted((sorted(part, key=lambda pt: pt[axis]) for part in same), key=lambda run: run[0][axis]):
-                if runs and lo[axis] <= runs[-1][1][axis] + 0.004:
-                    runs[-1][1] = max(runs[-1][1], hi, key=lambda pt: pt[axis])
-                else:
-                    runs.append([lo, hi])
-            for p, q in runs:
-                if head and max(abs(p[0] - same[0][1][0]), abs(p[1] - same[0][1][1])) < 0.004:
-                    p, q = q, p
-                self.segment(s, *p, *q, color, width, dashed, head)
+    def flow_edges(self, s, runs, width):
+        for p, q, (dashed, color), head in runs:
+            self.segment(s, *p, *q, color, width, dashed, head)
 
     # ------------------------------------------------------------------ locator
     def map_width(self, names):
         """Width the locator takes from the title row (0 without a `Map:` line)."""
         if not names:
             return 0.0
-        return min(MAP_MAX_W, self.span(self.locate(names)[0])[0] * 0.86)
+        return min(MAP_MAX_W, self.span(self.places(self.locate(names)[0]))[0] * 0.86)
 
     def draw_map(self, s, names, top):
         panel, current = self.locate(names)
@@ -285,14 +262,16 @@ class FlowmapMixin:
         w = self.map_width(names)
         x, y, label, foot = W - PAD - w, top - 0.02, 0.26, 0.1 if panel["groups"] else 0.04
         self.panel_frame(s, panel, x, y, w, MAP_H, 10)
-        first = min(n["at"][1] for n in panel["nodes"])
-        boxes = self.node_cells(panel, x, y + label, w, MAP_H - label - foot, self.span(panel)[1] - first + 1, first)
+        at = self.places(panel)
+        boxes = self.node_cells(panel, at, x, y + label, w, MAP_H - label - foot, min(row for _, row in at.values()))
         faint = mix(self.muted, self.ground, 0.6)
         lit = done | current
         colors = {(e["from"], e["to"]): self.black if all(self.members(e[k]) & lit for k in ("from", "to")) else faint
                   for e in self.flowmap["edges"]}
         self.group_frames(s, panel, boxes, faint={g["title"]: faint for g in panel["groups"] if not set(g["nodes"]) & lit})
-        self.flow_edges(s, self.flowmap["edges"], boxes, 1.0, colors=colors)
+        lines = FlowLines(boxes, [self.stage(panel, (x, y, w, MAP_H))])
+        runs = self.flow_runs(lines, self.flowmap["edges"], colors)
+        self.flow_edges(s, sorted(runs, key=lambda run: run[2][1] != faint), 1.0)   # greyed out ones below
         for n in panel["nodes"]:
             state = "now" if n["title"] in current else "done" if n["title"] in done else "next"
             self.flow_node(s, n, boxes[n["title"]], panel, state, 10)
