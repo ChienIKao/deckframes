@@ -230,8 +230,8 @@ Map: Features
 - `group: title | A, B` draws a box around nodes of the current panel. Edges and `Map:` lines take its title
   like a node name, so `Plan -> Tools` replaces one edge per tool. Leave the row above the group free.
 - `A -> B` is a solid arrow, `A ~> B` a dashed one (an offline product used online). Put rows that feed
-  others on top: cross-row edges leave at the bottom and enter at the top, or at the left for the first node
-  of a panel. They run beside the panels in between.
+  others on top: cross-row edges leave at the bottom and enter at the top, run beside the panels in between and
+  around other nodes in the same column. The first node of a panel is entered from the left.
 - `legend: data | offline product used online` explains solid and dashed arrows in the space beside an `x:` panel.
 - `Map: Node` (several nodes of one stage: `Map: A, B`) fills the current node, keeps the steps before it
   in ink and greys out the rest. `Map: Stage title` shows the whole stage, for results or a recap.

@@ -97,21 +97,24 @@ def box(shape):
     return shape.left, shape.top, shape.left + shape.width, shape.top + shape.height
 
 
-def frames(slide):
-    """Stage frames by title: the rectangle that starts just above and left of its title text."""
-    out = {}
-    for name in ("One", "Two", "Three", "Four"):
-        text = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == name)
-        out[name] = min((sh for sh in slide.shapes if not sh.name.startswith("flow") and sh.width > text.width
-                         and 0 < text.left - sh.left < Inches(0.2) and 0 < text.top - sh.top < Inches(0.1)),
-                        key=lambda sh: sh.width)
-    return out
+def frame(slide, title):
+    """Frame of a stage: the rectangle that starts just above and left of its title text."""
+    text = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == title)
+    return box(min((sh for sh in slide.shapes if not sh.name.startswith("flow") and sh.width > text.width
+                    and 0 < text.left - sh.left < Inches(0.2) and 0 < text.top - sh.top < Inches(0.1)),
+                   key=lambda sh: sh.width))
 
 
 def lines(slide):
     """(x1, y1, x2, y2, has an arrow head, is dashed) of every connector, from its start to its end."""
     return [(sh.begin_x, sh.begin_y, sh.end_x, sh.end_y, "tailEnd" in sh._element.xml, "prstDash" in sh._element.xml)
             for sh in slide.shapes if isinstance(sh, Connector)]
+
+
+def crossed(slide, areas):
+    """Names of the areas a line runs through (touching a border does not count)."""
+    return {name for name, (left, top, right, bottom) in areas.items() for x1, y1, x2, y2, _, _ in lines(slide)
+            if min(x1, x2) < right - 20 and max(x1, x2) > left + 20 and min(y1, y2) < bottom - 20 and max(y1, y2) > top + 20}
 
 
 def test_chart_runs_left_to_right_with_rows_stacked(tmp_path):
@@ -146,18 +149,36 @@ def test_cylinder_text_sits_between_the_lid_and_the_bottom(tmp_path):
 
 def test_lines_between_rows_keep_clear_of_the_stages_in_between(tmp_path):
     slide = build(tmp_path, "", STACKED)[0]
-    left, top, right, bottom = box(frames(slide)["Three"])
+    left, top, right, bottom = frame(slide, "Three")
     drops = [ln for ln in lines(slide) if ln[0] == ln[2] and min(ln[1], ln[3]) < top and max(ln[1], ln[3]) > bottom]
     assert len(drops) == 3 and all(ln[5] for ln in drops)     # Types, Model and Reasons to the online stage
     assert all(not left < ln[0] < right for ln in drops)
+    assert crossed(slide, {name: box(sh) for name, sh in nodes(slide).items()}) == set()
+
+
+def test_lines_run_around_the_other_nodes_of_a_column(tmp_path):
+    chart = ("#### O\n\n```flowmap\npanel: Top\n- A | at: 1,1\n- B | at: 1,2\n- C | at: 2,1.5\n"
+             "panel: Low | row: 2\n- D | at: 1,1.5\n- E | at: 2,1\n- F | at: 2,2\nA ~> F\n```\n\n")
+    slide = build(tmp_path, "", chart)[0]
+    a, f = box(nodes(slide)["A"]), box(nodes(slide)["F"])
+    assert crossed(slide, {name: box(sh) for name, sh in nodes(slide).items()}) == set()
+    assert any(abs(ln[0] - a[2]) < 20 and a[1] < ln[1] < a[3] for ln in lines(slide))                 # out at the right
+    assert any(ln[4] and abs(ln[2] - f[0]) < 20 and ln[0] < f[0] and f[1] < ln[3] < f[3] for ln in lines(slide))
+
+
+def test_separate_stretches_on_one_level_stay_separate(tmp_path):
+    chart = ("#### O\n\n```flowmap\npanel: Top | x: 5-55\n- A\npanel: Mid | row: 2\n- B\n- C\n"
+             "panel: Low | row: 3 | x: 0-60\n- D\n- E\n- F | at: 3,1\n- G | at: 3,2\n- H | at: 4,1\nA -> G\n```\n\n")
+    slide = build(tmp_path, "", chart)[0]      # the line leaves A and reaches G on the same vertical
+    assert crossed(slide, {"Mid": frame(slide, "Mid")}) == set()
 
 
 def test_first_node_of_a_lower_stage_is_entered_from_the_left(tmp_path):
     slide = build(tmp_path, "", STACKED)[0]
-    errors, frame = box(nodes(slide)["Errors"]), box(frames(slide)["Three"])
+    errors, stage = box(nodes(slide)["Errors"]), frame(slide, "Three")
     (x1, y1, x2, y2, _, _), = [ln for ln in lines(slide) if ln[4] and abs(ln[2] - errors[0]) < 20]
     assert y1 == y2 and errors[1] < y2 < errors[3]
-    assert x1 < frame[0]
+    assert x1 < stage[0]
 
 
 def test_group_is_one_box_that_edges_meet_at_the_height_of_the_node(tmp_path):

@@ -196,10 +196,11 @@ class FlowmapMixin:
         below = b[1] >= a[1] + a[3] and abs(b[0] + b[2] / 2 - a[0] - a[2] / 2) < 0.01
         return (ra, rb) if rb > ra or below else None
 
-    def route(self, a, b, x1, rows):
+    def route(self, a, b, x1, rows, nodes):
         """Corner points of an edge. Down: out at the bottom at `x1`, sideways between two rows and in at the top,
-        beside the panels of the rows in between. The first node of a panel is entered from the left, so the line
-        does not cross the panel's title. Otherwise right side → left side."""
+        beside the panels of the rows in between. A node with another one below it is left on the right side; a
+        node below another one, or the first of its panel (whose title is above it), is entered on the left side.
+        Otherwise right side → left side."""
         (ax, ay, aw, ah), (bx, by, bw, bh) = a, b
         fall = self.falls(a, b, rows)
         if fall and fall[0] == fall[1]:
@@ -207,16 +208,22 @@ class FlowmapMixin:
         if fall:
             ra, rb = fall
             x2, cy = bx + bw / 2, by + bh / 2
-            last = [(x2, by)]
+            start, last = [(x1, ay + ah)], [(x2, by)]
+            if any(o[0] < x1 < o[0] + o[2] and ay + ah <= o[1] <= rows[ra][1] for o in nodes):
+                x1 = ax + aw * 1.0625
+                start = [(ax + aw, ay + ah / 2), (x1, ay + ah / 2)]
             edge = next(left for left, right in rows[rb][2] if left <= x2 <= right)
             if bx - edge < bw / 2:
                 x2 = (max([edge - 0.32] + [right for _, right in rows[rb][2] if right <= edge]) + edge) / 2
+                last = [(x2, cy), (bx, cy)]
+            elif any(o[0] < x2 < o[0] + o[2] and rows[rb][0] <= o[1] < by - o[3] for o in nodes):
+                x2 = bx - bw * 0.125
                 last = [(x2, cy), (bx, cy)]
             between = [span for r in rows[ra + 1:rb] for span in r[2]]
             beside = sorted((v for left, right in between for v in (left - 0.12, right + 0.12)), key=lambda v: abs(v - x2))
             lane = next((v for v in (x1, x2, *beside) if not any(left < v < right for left, right in between)), x1)
             first, final = ((rows[k][1] + rows[k + 1][0]) / 2 for k in (ra, rb - 1))
-            return [(x1, ay + ah), (x1, first), (lane, first), (lane, final), (x2, final), *last]
+            return [*start, (x1, first), (lane, first), (lane, final), (x2, final), *last]
         y1, y2 = ay + ah / 2, by + bh / 2
         if ay < y2 < ay + ah and bh <= ah:   # a group is tall enough to be met straight on
             y1 = y2
@@ -238,25 +245,32 @@ class FlowmapMixin:
         return out
 
     def flow_edges(self, s, edges, boxes, width, rows=(), colors=None):
-        """Edges with the same target are drawn as one line with several feeders, so dashes never overlap."""
+        """Edges with the same target are drawn as one line with several feeders, so dashes never overlap: the
+        stretches on one level that touch become one."""
         edges = [e for e in edges if e["from"] in boxes and e["to"] in boxes]
+        nodes = [boxes[n["title"]] for p in self.flowmap["panels"] for n in p["nodes"] if n["title"] in boxes]
         parts = {}
         for e in edges:
             a, b = boxes[e["from"]], boxes[e["to"]]
             down = sorted((boxes[o["to"]][0] + boxes[o["to"]][2] / 2, o["to"]) for o in edges
                           if o["from"] == e["from"] and self.falls(a, boxes[o["to"]], rows))
             port = [name for _, name in down].index(e["to"]) + 1 if self.falls(a, b, rows) else 0
-            pts = self.corners(self.route(a, b, a[0] + a[2] * port / (len(down) + 1), rows))
+            pts = self.corners(self.route(a, b, a[0] + a[2] * port / (len(down) + 1), rows, nodes))
             color = (colors or {}).get((e["from"], e["to"]), self.edge_color(e["dashed"]))
             for k, (p, q) in enumerate(zip(pts, pts[1:])):
                 head, axis = k == len(pts) - 2, int(abs(p[0] - q[0]) < 0.004)
                 parts.setdefault((e["to"], e["dashed"], color, head, axis, round(p[1 - axis], 3)), []).append((p, q))
-        for (_, dashed, color, head, _, _), same in parts.items():
-            ends = [pt for part in same for pt in part]
-            p, q = min(ends), max(ends)
-            if head and max(abs(p[0] - same[0][1][0]), abs(p[1] - same[0][1][1])) < 0.004:
-                p, q = q, p
-            self.segment(s, *p, *q, color, width, dashed, head)
+        for (_, dashed, color, head, axis, _), same in parts.items():
+            runs = []
+            for lo, hi in sorted((sorted(part, key=lambda pt: pt[axis]) for part in same), key=lambda run: run[0][axis]):
+                if runs and lo[axis] <= runs[-1][1][axis] + 0.004:
+                    runs[-1][1] = max(runs[-1][1], hi, key=lambda pt: pt[axis])
+                else:
+                    runs.append([lo, hi])
+            for p, q in runs:
+                if head and max(abs(p[0] - same[0][1][0]), abs(p[1] - same[0][1][1])) < 0.004:
+                    p, q = q, p
+                self.segment(s, *p, *q, color, width, dashed, head)
 
     # ------------------------------------------------------------------ locator
     def map_width(self, names):
